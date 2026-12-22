@@ -1,0 +1,57 @@
+import { h, api, app, act, icon, wsOf, accountsIn, projectsIn } from "./lib.js";
+import { editWorkspace, newProject, newAccount } from "./dialogs.js";
+import { accountCard } from "./account-card.js";
+
+export function workspacePage(id) {
+  const area = wsOf(id);
+  if (!area.id) return h(".page", {}, h("p", {}, "Workspace not found."));
+  const accounts = accountsIn(id);
+  return h(
+    ".page",
+    { color: area.color, "data-scroll": "ws-" + id },
+    h(
+      "header.page-head",
+      {},
+      h("h1", {}, h("i.swatch"), area.name),
+      accounts.length > 0 && h("button", { onclick: () => editWorkspace(area, accounts) }, "Workspace settings"),
+    ),
+    h(
+      "p.lead",
+      {},
+      area.share_reports ? "Reports are shared with the coordinator." : "Reports are hidden from the coordinator.",
+    ),
+    block("Folders", "Add folder", () => newProject(area), folders(projectsIn(id))),
+    block("Accounts", "Add account", () => newAccount(area), accountList(accounts, area)),
+  );
+}
+
+const block = (title, action, onclick, content) =>
+  h("section.block", {}, h(".block-head", {}, h("h2", {}, title), h("button", { onclick }, action)), content);
+
+const folders = (projects) =>
+  projects.length
+    ? h("ul.folders", {}, projects.map(folder))
+    : h("p.mute", {}, "No folders yet. Accounts in this workspace cannot see any of your projects.");
+
+const accountList = (accounts, area) =>
+  accounts.length
+    ? accounts.map((account) => accountCard(account, area))
+    : h("p.mute", {}, "Add the first account that will work here.");
+
+function folder(project) {
+  const remove = act(async () => {
+    await api("/projects/" + project.id, undefined, "DELETE");
+    await app.refresh();
+  });
+  return h(
+    "li",
+    {},
+    icon("folder"),
+    h(".grow", {}, h("strong", {}, project.name), h("span.mute", {}, project.path)),
+    h(
+      "button.quiet.square",
+      { "aria-label": `Remove ${project.name}`, title: "Remove folder from workspace", onclick: remove },
+      icon("close"),
+    ),
+  );
+}

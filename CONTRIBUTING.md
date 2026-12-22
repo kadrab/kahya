@@ -1,0 +1,45 @@
+# Contributing
+
+Code quality matters here. The points below are rules, not suggestions.
+
+## The one product rule
+
+An account only does work for its own workspace. Limits and errors do not change that, and there is no switching between accounts. Code enforces the boundary (`TaskService`, `callers.js`, database constraints), never a prompt alone.
+
+## Layers
+
+`http`, `mcp` → `services` → `store`, `runtime`, `engines`. Dependencies only point in this direction.
+
+- **engines/**: one file per CLI. The contract is in `engine.js`.
+- **services/**: business rules. They do not talk to Docker directly. SQL belongs in `store/`, except for `Registry`, `ClientService` and `EngineCatalog`, which own their tables.
+- **store/**: SQL. Append schema changes to `migrations.js` as a new version; never edit a released one.
+- **http/, mcp/**: translation only, no business rules.
+- **services/index.js**: the only place where objects are wired together.
+
+## Code rules
+
+- One responsibility per class and module. Split a file when it takes on a second job.
+- Add a CLI by adding an adapter. Never branch on `engine === "claude"` in services or in the UI; describe the difference with an adapter field.
+- Pass dependencies through the constructor.
+- Answer permission questions through the `Caller` contract (`userCaller`, `ClientCaller`, `CoordinatorTurn`).
+- Throw `UserError` for anything the user should read. Do not swallow unexpected errors.
+- Treat agent output, reports and the agent's git settings as untrusted data.
+- Comments explain why, not what.
+
+## Before you open a pull request
+
+`make lint` and `make test` must pass. New behaviour comes with a test. If you touch the workspace boundary, also test that the forbidden case is rejected.
+
+## Trying it without an account
+
+`dev/fake-model.js` is an OpenAI-compatible model with a fixed script. It expects a workspace named `Workspace 1` and a project with an `add.js` file. Run it next to a separate instance:
+
+```bash
+node dev/fake-model.js
+```
+
+```bash
+KAHYA_HOME=/tmp/kahya-dev KAHYA_PORT=4790 KAHYA_PREFIX=kahya-dev npm start
+```
+
+Then add an OpenCode account with the local model address `http://localhost:4811/v1` and choose the model `local/fake`.

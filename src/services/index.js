@@ -1,0 +1,63 @@
+import { EventEmitter } from "node:events";
+import { builtinEngines } from "../engines/index.js";
+import { ChatStore } from "../store/chat-store.js";
+import { Database } from "../store/database.js";
+import { SettingsStore } from "../store/settings-store.js";
+import { TaskStore } from "../store/task-store.js";
+import { AccountService } from "./account-service.js";
+import { WorkspaceOverview } from "./workspace-overview.js";
+import { ClientService } from "./client-service.js";
+import { CliRunner } from "./cli-runner.js";
+import { Coordinator } from "./coordinator.js";
+import { EngineCatalog } from "./engine-catalog.js";
+import { Registry } from "./registry.js";
+import { SkillInstaller } from "./skill-installer.js";
+import { SkillLibrary } from "./skill-library.js";
+import { TaskRunner } from "./task-runner.js";
+import { TaskService } from "./task-service.js";
+
+/**
+ * The only place where services are wired together. The runtime and the CLI list are passed in.
+ *
+ * Events: `change` and `event` go to the UI; `task-queued`, `task-finished` and `account-updated`
+ * let services talk without knowing each other.
+ */
+export function createServices({ config, runtime, builtin = builtinEngines }) {
+  const bus = new EventEmitter().setMaxListeners(200);
+  const db = new Database(config.database);
+  const tasks = new TaskStore(db);
+  const chat = new ChatStore(db);
+  const settings = new SettingsStore(db);
+  const engines = new EngineCatalog(db, builtin);
+  const registry = new Registry({ db, engines, bus });
+  const skills = new SkillLibrary(config.dirs.skills);
+  const cli = new CliRunner(runtime);
+  const accounts = new AccountService({
+    ...{ registry, engines, runtime, bus },
+    coordinatorEndpoint: {
+      url: `http://host.docker.internal:${config.port}/mcp`,
+      token: config.coordinatorToken,
+    },
+  });
+  const clients = new ClientService({
+    ...{ db, engines, registry, bus },
+    root: config.dirs.clients,
+    url: `http://127.0.0.1:${config.port}/mcp`,
+  });
+  const skillInstaller = new SkillInstaller({ runtime, library: skills, workDir: config.accountWorkDir });
+  const taskService = new TaskService({ tasks, registry, engines, skills, bus, config });
+  const runner = new TaskRunner({ tasks, taskService, registry, engines, accounts, skillInstaller, cli, bus });
+  const coordinator = new Coordinator({ registry, engines, accounts, cli, chat, settings, bus });
+  const overview = new WorkspaceOverview({ registry, tasks, skills, runner });
+
+  const start = async () => {
+    skills.seed();
+    tasks.failInterrupted("Kahya was restarted");
+    await Promise.all(registry.accounts().map((account) => runtime.reap(account)));
+    runner.start();
+  };
+  return {
+    ...{ config, runtime, bus, db, tasks, chat, engines, registry, skills, accounts, clients },
+    ...{ taskService, runner, coordinator, overview, start },
+  };
+}

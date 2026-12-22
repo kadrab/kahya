@@ -1,0 +1,41 @@
+import { UserError } from "../errors.js";
+
+/** Live change stream and account terminal. */
+export function socketRoutes(app, { bus, accounts }) {
+  app.get("/ws", { websocket: true }, (socket) => {
+    const forward = (type) => (payload) =>
+      socket.readyState === 1 && socket.send(JSON.stringify({ t: type, ...payload }));
+    const listeners = { change: forward("change"), event: forward("event") };
+    for (const [name, listener] of Object.entries(listeners)) bus.on(name, listener);
+    socket.on("close", () => {
+      for (const [name, listener] of Object.entries(listeners)) bus.off(name, listener);
+    });
+  });
+
+  app.get("/tty/:id", { websocket: true }, async (socket, request) => {
+    // Keep messages that arrive before the terminal is open.
+    const waiting = [];
+    let receive = (data) => waiting.push(data);
+    socket.on("message", (data) => receive(data));
+    try {
+      const { stream, resize } = await accounts.openTerminal(request.params.id, request.query.mode);
+      stream.on("data", (data) => socket.readyState === 1 && socket.send(data));
+      stream.on("end", () => socket.close());
+      stream.on("error", () => socket.close());
+      socket.on("close", () => {
+        stream.end();
+        stream.destroy();
+      });
+      receive = (data) => {
+        const message = JSON.parse(data.toString());
+        if (message.i != null) stream.write(message.i);
+        if (message.r) resize(...message.r);
+      };
+      waiting.forEach(receive);
+    } catch (error) {
+      if (!(error instanceof UserError)) console.error("Could not open the terminal", error);
+      socket.send(`\r\n${error.message}\r\n`);
+      socket.close();
+    }
+  });
+}

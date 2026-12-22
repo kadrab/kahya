@@ -1,0 +1,149 @@
+export const LIVE = ["queued", "running"];
+export const isLive = (task) => LIVE.includes(task.status);
+
+const PENDING_APPROVAL = "status='done' AND changed>0 AND applied_at IS NULL AND closed_at IS NULL";
+const HOUR = 3_600_000;
+
+/** The only access point for task, turn and event records. Contains no business rules. */
+export class TaskStore {
+  #db;
+
+  constructor(db) {
+    this.#db = db;
+  }
+
+  find(id) {
+    const row = this.#db.get("SELECT * FROM tasks WHERE id=?", id);
+    return row && { ...row, skills: JSON.parse(row.skills) };
+  }
+
+  list({ workspace = null, account = null, limit = 200 } = {}) {
+    return this.#db
+      .all(
+        `SELECT * FROM tasks WHERE (?1 IS NULL OR workspace_id=?1) AND (?2 IS NULL OR account_id=?2)
+         ORDER BY updated_at DESC, id DESC LIMIT ?3`,
+        { 1: workspace, 2: account, 3: limit },
+      )
+      .map((row) => ({ ...row, skills: JSON.parse(row.skills) }));
+  }
+
+  /** Live tasks and those waiting for approval. */
+  open() {
+    return this.#db.all(
+      `SELECT * FROM tasks WHERE status IN ('queued','running') OR (${PENDING_APPROVAL}) ORDER BY updated_at DESC`,
+    );
+  }
+
+  create({ workspaceId, account, projectId, title, reason, source, clientId, skills, prompt }) {
+    return this.#db.transaction(() => {
+      const now = Date.now();
+      const { lastInsertRowid } = this.#db.run(
+        `INSERT INTO tasks(workspace_id,account_id,project_id,title,reason,source,client_id,skills,status,created_at,updated_at)
+         VALUES(?,?,?,?,?,?,?,?,'queued',?,?)`,
+        ...[workspaceId, account.id, projectId, title, reason, source, clientId, JSON.stringify(skills), now, now],
+      );
+      const id = Number(lastInsertRowid);
+      this.#addTurn(id, account, prompt, now);
+      return id;
+    });
+  }
+
+  /** Applied changes no longer count as pending. */
+  requeue(id, { account, prompt, source, clientId }) {
+    this.#db.transaction(() => {
+      const now = Date.now();
+      this.#addTurn(id, account, prompt, now);
+      this.#db.run(
+        `UPDATE tasks SET status='queued', source=?, client_id=?, changed=iif(applied_at IS NULL, changed, 0),
+           applied_at=NULL, closed_at=NULL, updated_at=? WHERE id=?`,
+        ...[source, clientId, now, id],
+      );
+    });
+  }
+
+  setSession(id, session) {
+    this.#db.run("UPDATE tasks SET session=? WHERE id=?", session, id);
+  }
+
+  markApplied(id) {
+    this.#db.run("UPDATE tasks SET applied_at=? WHERE id=?", Date.now(), id);
+  }
+
+  markClosed(id) {
+    this.#db.run("UPDATE tasks SET closed_at=? WHERE id=?", Date.now(), id);
+  }
+
+  // --- turns
+  queuedTurns() {
+    return this.#db.all("SELECT * FROM turns WHERE status='queued' ORDER BY id");
+  }
+
+  turns(taskId) {
+    return this.#db.all("SELECT * FROM turns WHERE task_id=? ORDER BY id", taskId);
+  }
+
+  lastTurn(taskId) {
+    return this.#db.get("SELECT * FROM turns WHERE task_id=? ORDER BY id DESC LIMIT 1", taskId);
+  }
+
+  startTurn(turn) {
+    this.#db.transaction(() => {
+      const now = Date.now();
+      this.#db.run("UPDATE turns SET status='running', started_at=? WHERE id=?", now, turn.id);
+      this.#db.run("UPDATE tasks SET status='running', updated_at=? WHERE id=?", now, turn.task_id);
+    });
+  }
+
+  finishTurn(turn, { status, output = "", report = "", error = "", tokensIn = 0, tokensOut = 0, changed = 0 }) {
+    this.#db.transaction(() => {
+      const now = Date.now();
+      this.#db.run(
+        "UPDATE turns SET status=?, output=?, report=?, error=?, tokens_in=?, tokens_out=?, ended_at=? WHERE id=?",
+        ...[status, output, report, error, tokensIn, tokensOut, now, turn.id],
+      );
+      this.#db.run("UPDATE tasks SET status=?, changed=?, updated_at=? WHERE id=?", status, changed, now, turn.task_id);
+    });
+  }
+
+  /** Work interrupted by a shutdown is marked failed instead of vanishing silently. */
+  failInterrupted(message) {
+    this.#db.transaction(() => {
+      this.#db.run("UPDATE turns SET status='failed', error=?, ended_at=? WHERE status='running'", message, Date.now());
+      this.#db.run("UPDATE tasks SET status='failed' WHERE status='running'");
+    });
+  }
+
+  addEvent(turnId, { kind, text }) {
+    this.#db.run("INSERT INTO events(turn_id,kind,text,at) VALUES(?,?,?,?)", turnId, kind, text, Date.now());
+  }
+
+  events(turnId, limit = 2000) {
+    return this.#db.all("SELECT kind,text FROM events WHERE turn_id=? ORDER BY id LIMIT ?", turnId, limit);
+  }
+
+  // --- summaries
+  accountUsage(accountId) {
+    const since = (ms) =>
+      this.#db.get(
+        `SELECT count(*) turns, coalesce(sum(tokens_in),0) tin, coalesce(sum(tokens_out),0) tout
+         FROM turns WHERE account_id=? AND created_at>?`,
+        ...[accountId, Date.now() - ms],
+      );
+    return { h5: since(5 * HOUR), d7: since(7 * 24 * HOUR) };
+  }
+
+  accountHistory(accountId) {
+    return this.#db.get(
+      `SELECT coalesce(sum(status='done'),0) done, coalesce(sum(status='failed'),0) failed,
+              coalesce(sum(applied_at IS NOT NULL),0) applied FROM tasks WHERE account_id=?`,
+      accountId,
+    );
+  }
+
+  #addTurn(taskId, account, prompt, now) {
+    this.#db.run(
+      "INSERT INTO turns(task_id,account_id,model,prompt,status,created_at) VALUES(?,?,?,?,'queued',?)",
+      ...[taskId, account.id, account.model, prompt, now],
+    );
+  }
+}

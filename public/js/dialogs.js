@@ -1,0 +1,310 @@
+import { $, h, api, app, act, toast, select, icon, COORD, wsOf, accOf, go } from "./lib.js";
+
+const dlg = $("#dlg");
+const input = (p = {}) => h("input", p);
+const closeButton = () =>
+  h("button.quiet.square", { type: "button", "aria-label": "Close", onclick: () => dlg.close() }, icon("close"));
+
+// The close event arrives later; without waiting it would look like the next dialog was closed.
+const closed = () =>
+  new Promise((done) => {
+    dlg.addEventListener("close", done, { once: true });
+    dlg.close();
+  });
+
+// fields: [name, label, element, hint]
+function form(title, fields, submit, ok = "Save", after) {
+  const read = () =>
+    Object.fromEntries(fields.map(([name, , el]) => [name, el.type === "checkbox" ? el.checked : el.value]));
+  const onsubmit = async (e) => {
+    e.preventDefault();
+    const b = e.submitter;
+    b.disabled = true;
+    try {
+      const r = await submit(read());
+      await closed();
+      await app.refresh();
+      after?.(r);
+    } catch (x) {
+      toast(x.message);
+    }
+    b.disabled = false;
+  };
+  dlg.className = "";
+  dlg.replaceChildren(
+    h(
+      "form",
+      { onsubmit },
+      h(".dlg-head", {}, h("h2", {}, title), closeButton()),
+      fields.map(([, label, el, hint]) =>
+        el.type === "checkbox"
+          ? h("label.check", {}, el, h("span", {}, label, hint && h("small", {}, hint)))
+          : h("label", {}, h("span", {}, label), el, hint && h("small", {}, hint)),
+      ),
+      h(
+        ".dlg-foot",
+        {},
+        h("button", { type: "button", onclick: () => dlg.close() }, "Cancel"),
+        h("button.main", {}, ok),
+      ),
+    ),
+  );
+  dlg.showModal();
+}
+
+export const newWorkspace = () =>
+  form(
+    "New workspace",
+    [
+      ["name", "Name", input({ required: true, placeholder: "Workspace 1" }), "A client, team or topic."],
+      [
+        "hints",
+        "Topic hints",
+        input({ placeholder: "billing, mobile app" }),
+        "Separate with commas. Helps to recognise work that belongs here.",
+      ],
+    ],
+    (v) => api("/workspaces", v),
+    "Add workspace",
+    ({ id }) => go("#/workspace/" + id),
+  );
+
+export function editWorkspace(w, accounts) {
+  const share = input({ type: "checkbox" });
+  share.checked = !!w.share_reports;
+  form(
+    `${w.name} settings`,
+    [
+      ["hints", "Topic hints", input({ value: w.hints }), "Separate with commas."],
+      [
+        "default_account_id",
+        "Default account",
+        select(
+          accounts.map((a) => [a.id, a.name]),
+          w.default_account_id,
+        ),
+        "Tasks without a chosen account go here.",
+      ],
+      [
+        "share_reports",
+        "Show task reports to the coordinator",
+        share,
+        "Applies to connected CLIs and the coordinator chat. When off, they only see the task status.",
+      ],
+    ],
+    (v) => api("/workspaces/" + w.id, v, "PATCH"),
+  );
+}
+
+export const newProject = (w) =>
+  form(
+    `Add a folder to ${w.name}`,
+    [
+      [
+        "path",
+        "Folder path",
+        input({ required: true, placeholder: "~/code/project" }),
+        "Only accounts in this workspace can see this folder.",
+      ],
+      ["name", "Project name", input(), "Leave empty to use the folder name."],
+    ],
+    (v) => api("/projects", { ...v, workspace_id: w.id }),
+    "Add folder",
+  );
+
+export function newAccount(area) {
+  const isCoordinator = area.id === COORD;
+  const engines = app.state.engines.filter((engine) => !isCoordinator || engine.canCoordinate);
+  const engineNote = h("span");
+  const localUrl = input({ placeholder: "http://localhost:11434/v1" });
+  const onchange = () => {
+    const engine = engines.find((e) => e.id === engineSelect.value);
+    engineNote.textContent = engine.note;
+    localUrl.closest("label").hidden = !engine.supportsLocalModel;
+  };
+  const engineSelect = select(engines.map(engineOption), undefined, { onchange });
+  const goodAt = input({ placeholder: "backend, test" });
+  form(
+    isCoordinator ? "Add the coordinator account" : `Add an account to ${area.name}`,
+    [
+      ["engine", "CLI", engineSelect, engineNote],
+      ["name", "Account name", input({ placeholder: isCoordinator ? "Main account" : `${area.name} Claude` })],
+      ...(isCoordinator ? [] : [["good_at", "Good at", goodAt, "The coordinator uses this to pick an account."]]),
+      ["local_url", "Local model address", localUrl, "Fill in to use a local model."],
+    ],
+    async (values) => {
+      const local = localUrl.closest("label").hidden ? "" : values.local_url;
+      const { id } = await api("/accounts", { ...values, local_url: local, workspace_id: area.id });
+      await api(`/accounts/${id}/start`, {});
+      return { id, local };
+    },
+    "Add and sign in",
+    ({ id, local }) => (local ? editAccount(accOf(id)) : terminal(accOf(id), "login")),
+  );
+  onchange();
+  if (!isCoordinator)
+    $("#dlg .dlg-foot").prepend(
+      h("button.quiet.start", { type: "button", onclick: newEngine }, "Define a CLI that is not listed"),
+    );
+}
+const engineOption = (engine) => [engine.id, engine.name + (engine.experimental ? " (experimental)" : "")];
+
+export function newClient() {
+  const engines = app.state.engines.filter((engine) => engine.clientGuard);
+  const areas = app.state.workspaces.filter((w) => w.id !== COORD).map((w) => [w.id, `Only ${w.name}`]);
+  form(
+    "Connect a CLI",
+    [
+      ["engine", "CLI", select(engines.map(engineOption)), "Must be installed and signed in on this computer."],
+      ["name", "Connection name", input({ placeholder: "Main Claude" }), "Shows who sent a task."],
+      [
+        "workspace_id",
+        "Access",
+        select([["", "All workspaces"], ...areas]),
+        "With a single workspace, this session cannot see tasks or reports of the others.",
+      ],
+    ],
+    (values) => api("/clients", values),
+    "Create connection",
+    () => go("#/connections"),
+  );
+}
+
+export async function editAccount(a) {
+  let models = [];
+  try {
+    models = await api(`/accounts/${a.id}/models`);
+  } catch (e) {
+    toast("Could not load the model list: " + e.message);
+  }
+  form(
+    a.name,
+    [
+      [
+        "model",
+        "Model",
+        input({ list: "models", value: a.model, placeholder: "CLI default" }),
+        models.length ? "Pick from the list or type a name." : "This CLI has no model list; type the name.",
+      ],
+      ["name", "Account name", input({ value: a.name })],
+      ["good_at", "Good at", input({ value: a.good_at })],
+      ...(app.state.engines.find((e) => e.id === a.engine)?.supportsLocalModel
+        ? [["local_url", "Local model address", input({ value: a.local_url })]]
+        : []),
+    ],
+    (v) => api("/accounts/" + a.id, v, "PATCH"),
+  );
+  dlg.append(
+    h(
+      "datalist",
+      { id: "models" },
+      models.map((m) => h("option", { value: m })),
+    ),
+  );
+}
+
+export const newEngine = () =>
+  form(
+    "Define a CLI",
+    [
+      ["name", "Name", input({ required: true })],
+      ["package", "npm package", input({ placeholder: "@scope/cli" })],
+      ["login", "Login command", input({ placeholder: "cli login" })],
+      ["status", "Login status command", input({ placeholder: "cli status" })],
+      [
+        "run",
+        "Run command",
+        input({ required: true, placeholder: "cli run --model={model} {prompt}" }),
+        "{prompt} is required, {model} is optional.",
+      ],
+      ["tui", "Interactive command", input({ placeholder: "cli" })],
+    ],
+    (v) => api("/engines", v),
+    "Add CLI",
+    () => toast("CLI added. You can now choose it when adding an account."),
+  );
+
+export function editSkill(s) {
+  const scopes = [
+    ["shared", "All workspaces"],
+    ...app.state.workspaces.filter((w) => w.id !== COORD).map((w) => [w.id, "Only " + w.name]),
+  ];
+  form(
+    s ? s.name : "New skill",
+    [
+      ["scope", "Scope", select(scopes, s?.scope, { disabled: !!s })],
+      [
+        "name",
+        "Name",
+        input({ value: s?.name || "", readonly: !!s, required: true, placeholder: "database-migration" }),
+        !s && "Lowercase letters, digits and hyphens.",
+      ],
+      [
+        "description",
+        "When should it be used?",
+        input({ value: s?.description || "", required: true }),
+        "Automatic selection uses this.",
+      ],
+      ["body", "Instructions", h("textarea", { rows: 10, value: s ? s.text.replace(/^---[\s\S]*?---\s*/, "") : "" })],
+    ],
+    (v) => api("/skills", v),
+  );
+}
+
+export function terminal(a, mode) {
+  const login = mode === "login",
+    w = wsOf(a.workspace_id),
+    box = h("div", { id: "term" });
+  dlg.className = "wide";
+  dlg.replaceChildren(
+    h(
+      ".dlg-head",
+      { color: w.color },
+      h("h2", {}, h("i.swatch"), `${w.name}, ${a.name}: ${login ? "sign in" : "CLI"}`),
+      closeButton(),
+    ),
+    h(
+      "p.mute",
+      {},
+      login
+        ? `Open the link with the account you use for ${w.name}. If your browser is signed in to another account, switch first.`
+        : "What you type here is not recorded in Tasks.",
+    ),
+    box,
+  );
+  dlg.showModal();
+  const t = new Terminal({ fontSize: 13, theme: { background: "#161926" }, cursorBlink: true }),
+    fit = new FitAddon.FitAddon();
+  t.loadAddon(fit);
+  t.open(box);
+  fit.fit();
+  t.focus();
+  const ws = new WebSocket(`ws://${location.host}/tty/${a.id}?mode=${mode}`);
+  ws.binaryType = "arraybuffer";
+  const send = (o) => ws.readyState === 1 && ws.send(JSON.stringify(o));
+  ws.onopen = () => send({ r: [t.rows, t.cols] });
+  ws.onmessage = (e) => t.write(typeof e.data === "string" ? e.data : new Uint8Array(e.data));
+  ws.onclose = () => t.write("\r\n[session ended]\r\n");
+  t.onData((i) => send({ i }));
+  t.onResize(({ rows, cols }) => send({ r: [rows, cols] }));
+  const onResize = () => fit.fit();
+  addEventListener("resize", onResize);
+  dlg.addEventListener(
+    "close",
+    act(async () => {
+      removeEventListener("resize", onResize);
+      ws.close();
+      t.dispose();
+      if (login) await checkAccount(a.id);
+    }),
+    { once: true },
+  );
+}
+
+export async function checkAccount(id) {
+  toast("Checking login and quota…");
+  const r = await api(`/accounts/${id}/auth`, {});
+  toast(r.ok ? `Signed in: ${r.detail}` : "This account does not look signed in.");
+  if (r.ok) await api(`/accounts/${id}/quota`, {});
+  await app.refresh();
+}

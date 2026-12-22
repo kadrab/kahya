@@ -1,0 +1,25 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { UserError } from "../errors.js";
+
+/** Resolves to a real folder; rejects anything outside the home folder and hidden or system folders. */
+export function resolveProjectFolder(input, root = os.homedir()) {
+  const expanded = String(input || "").replace(/^~(?=\/)/, root);
+  if (!path.isAbsolute(expanded)) throw new UserError("A full folder path is required (example: ~/code/project)");
+  let real;
+  try {
+    real = fs.realpathSync(expanded);
+  } catch {
+    throw new UserError("Folder not found: " + input);
+  }
+  if (!fs.statSync(real).isDirectory()) throw new UserError("Not a folder: " + input);
+  const relative = path.relative(fs.realpathSync(root), real);
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative))
+    throw new UserError("The folder must be inside your home folder and cannot be the home folder itself");
+  const [top] = relative.split(path.sep);
+  if (top.startsWith(".") || top === "Library") throw new UserError("Hidden and system folders cannot be added");
+  return real;
+}
+
+export const foldersOverlap = (a, b) => a === b || a.startsWith(b + path.sep) || b.startsWith(a + path.sep);

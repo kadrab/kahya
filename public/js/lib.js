@@ -1,0 +1,202 @@
+// Shared helpers. All text is written as nodes; agent output is never interpreted as HTML.
+export const $ = (s) => document.querySelector(s);
+export const app = { state: null, render: () => {}, drafts: {}, opened: {} };
+
+/** Builds an element: h("button.main", { onclick }, "Save"). `color` sets the workspace colour (--c). */
+export function h(tag, props = {}, ...children) {
+  const [name, ...classes] = tag.split(".");
+  const element = document.createElement(name || "div");
+  if (classes.length) element.className = classes.join(" ");
+  const { value, ...attributes } = props;
+  Object.entries(attributes).forEach(([key, item]) => setAttribute(element, key, item));
+  element.append(...children.flat(9).filter((child) => child != null && child !== false));
+  if (value != null) element.value = value; // after the options exist, for select
+  return element;
+}
+
+function setAttribute(element, key, value) {
+  if (value == null || value === false) return;
+  if (key.startsWith("on")) element.addEventListener(key.slice(2), value);
+  else if (key === "color") element.style.setProperty("--c", value);
+  else element.setAttribute(key, value === true ? "" : value);
+}
+
+const ICONS = {
+  key: "M12 12h9M17 12v3M21 12v3M12 12a4 4 0 1 1-8 0a4 4 0 0 1 8 0",
+  chat: "M4 5h16v11H9l-5 4z",
+  tasks: "M4 6h2M4 12h2M4 18h2M10 6h10M10 12h10M10 18h10",
+  book: "M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11",
+  link: "M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1",
+  plus: "M12 5v14M5 12h14",
+  folder: "M3 6h6l2 2h10v11H3z",
+  close: "M6 6l12 12M18 6L6 18",
+  send: "M12 19V5M6 11l6-6l6 6",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+};
+export function icon(name) {
+  const ns = "http://www.w3.org/2000/svg",
+    svg = document.createElementNS(ns, "svg"),
+    path = document.createElementNS(ns, "path");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("aria-hidden", "true");
+  path.setAttribute("d", ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+
+let toastTimer;
+export function toast(message) {
+  const t = $("#toast"),
+    dlg = $("#dlg");
+  (dlg.open ? dlg : document.body).append(t); // keep it above an open dialog
+  t.textContent = message;
+  t.className = "on";
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.className = ""), 6000);
+}
+
+export async function api(path, body, method) {
+  const r = await fetch("/api" + path, {
+    method: method || (body ? "POST" : "GET"),
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body && JSON.stringify(body),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+// Button action: disables the button while running and shows errors.
+export const act = (fn) => async (ev) => {
+  const b = ev?.currentTarget instanceof HTMLButtonElement ? ev.currentTarget : null;
+  if (b) b.disabled = true;
+  try {
+    await fn(ev);
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    if (b) b.disabled = false;
+  }
+};
+
+export const COORD = "coordinator";
+export const wsOf = (id) => app.state.workspaces.find((w) => w.id === id) || {};
+export const accOf = (id) => app.state.accounts.find((a) => a.id === id) || { name: id };
+export const coordinator = () => app.state.accounts.find((a) => a.workspace_id === COORD);
+export const workspaces = () => app.state.workspaces.filter((w) => w.id !== COORD);
+export const accountsIn = (id) => app.state.accounts.filter((a) => a.workspace_id === id);
+export const projectsIn = (id) => app.state.projects.filter((p) => p.workspace_id === id);
+export const go = (hash) => {
+  if (location.hash === hash) app.render();
+  else location.hash = hash;
+};
+
+export const time = (t) =>
+  new Date(t).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+export const num = (n) => Intl.NumberFormat("en", { notation: "compact" }).format(n);
+
+const pending = (t) => t.status === "done" && t.changed > 0 && !t.applied_at && !t.closed_at;
+export function status(t) {
+  if (pending(t)) return ["Needs approval", "wait"];
+  if (t.applied_at) return ["Applied", "ok"];
+  return {
+    queued: ["Queued", "idle"],
+    running: ["Running", "run"],
+    done: ["Done", "ok"],
+    failed: ["Failed", "bad"],
+    limit: ["Limit reached", "bad"],
+    cancelled: ["Stopped", "idle"],
+  }[t.status];
+}
+export const badge = (t) => {
+  const [text, cls] = status(t);
+  return h(`span.status.${cls}`, {}, text);
+};
+
+export const select = (list, value, props = {}) =>
+  h(
+    "select",
+    props,
+    list.map(([v, label]) => h("option", { value: v, selected: v === value }, label)),
+  );
+
+// A section whose open state survives re-rendering.
+export function fold(key, summary, content, openByDefault = false, cls = "details") {
+  const d = h(cls, { open: app.opened[key] ?? openByDefault }, h("summary", {}, summary), content);
+  d.addEventListener("toggle", () => (app.opened[key] = d.open));
+  return d;
+}
+// A text field whose content and focus survive re-rendering.
+export const draftArea = (key, props = {}) =>
+  h("textarea", {
+    ...props,
+    "data-key": key,
+    value: app.drafts[key] || "",
+    oninput: (e) => {
+      app.drafts[key] = e.target.value;
+      props.oninput?.(e);
+    },
+  });
+
+export function menu(key, label, items) {
+  const d = h(
+    "details.menu",
+    { name: "menu" },
+    h("summary", { "aria-label": label, title: label }, icon("more")),
+    h(
+      ".menu-list",
+      {},
+      items.filter(Boolean).map(([text, fn]) =>
+        h(
+          "button",
+          {
+            onclick: (e) => {
+              d.open = false;
+              fn(e);
+            },
+          },
+          text,
+        ),
+      ),
+    ),
+  );
+  return d;
+}
+
+// Small, safe Markdown: paragraphs, lists, headings, bold, code.
+function inline(text) {
+  return text
+    .split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/)
+    .map((s) =>
+      s.startsWith("**") && s.length > 4
+        ? h("strong", {}, s.slice(2, -2))
+        : s.startsWith("`") && s.length > 2
+          ? h("code", {}, s.slice(1, -1))
+          : s,
+    );
+}
+export function markdown(text) {
+  const out = h(".prose");
+  let list = null;
+  text.split(/(```[\s\S]*?(?:```|$))/).forEach((part) => {
+    if (part.startsWith("```")) {
+      list = null;
+      out.append(h("pre", {}, part.replace(/^```[^\n]*\n?/, "").replace(/\n?```$/, "")));
+      return;
+    }
+    for (const line of part.split("\n")) {
+      const li = /^\s*(?:([-*])|\d+[.)])\s+(.*)/.exec(line),
+        head = /^#{1,6}\s+(.*)/.exec(line);
+      if (li) {
+        const tag = li[1] ? "ul" : "ol";
+        if (list?.localName !== tag) out.append((list = h(tag)));
+        list.append(h("li", {}, inline(li[2])));
+      } else if (line.trim()) {
+        list = null;
+        out.append(h("p", {}, head ? h("strong", {}, head[1]) : inline(line)));
+      }
+    }
+  });
+  return out;
+}

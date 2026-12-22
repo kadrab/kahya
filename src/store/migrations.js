@@ -1,0 +1,42 @@
+// Each item is one schema version. Never edit a released item; append a new one.
+// Composite foreign keys: a task cannot point to an account or project of another workspace.
+export const migrations = [
+  `
+  CREATE TABLE workspaces(
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL, hints TEXT NOT NULL DEFAULT '',
+    default_account_id TEXT, share_reports INTEGER NOT NULL DEFAULT 1);
+  CREATE TABLE engines(id TEXT PRIMARY KEY, name TEXT NOT NULL, spec TEXT NOT NULL);
+  CREATE TABLE accounts(
+    id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id), name TEXT NOT NULL,
+    engine TEXT NOT NULL, model TEXT NOT NULL DEFAULT '', local_url TEXT NOT NULL DEFAULT '',
+    good_at TEXT NOT NULL DEFAULT '', auth TEXT, quota TEXT, created_at INTEGER NOT NULL,
+    UNIQUE(id, workspace_id));
+  CREATE TABLE projects(
+    id INTEGER PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id), name TEXT NOT NULL,
+    path TEXT NOT NULL UNIQUE, UNIQUE(id, workspace_id));
+  CREATE TABLE clients(
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, engine TEXT NOT NULL, workspace_id TEXT REFERENCES workspaces(id),
+    token_hash TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL, last_seen_at INTEGER, revoked_at INTEGER);
+  CREATE TABLE tasks(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL, account_id TEXT NOT NULL, project_id INTEGER,
+    title TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', source TEXT NOT NULL, client_id TEXT REFERENCES clients(id),
+    skills TEXT NOT NULL DEFAULT '[]', session TEXT, status TEXT NOT NULL, changed INTEGER NOT NULL DEFAULT 0,
+    applied_at INTEGER, closed_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+    FOREIGN KEY(account_id, workspace_id) REFERENCES accounts(id, workspace_id),
+    FOREIGN KEY(project_id, workspace_id) REFERENCES projects(id, workspace_id));
+  CREATE TABLE turns(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL REFERENCES tasks(id), account_id TEXT NOT NULL,
+    model TEXT NOT NULL DEFAULT '', prompt TEXT NOT NULL, output TEXT NOT NULL DEFAULT '', report TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, tokens_in INTEGER NOT NULL DEFAULT 0,
+    tokens_out INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, started_at INTEGER, ended_at INTEGER);
+  CREATE TABLE events(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, turn_id INTEGER NOT NULL REFERENCES turns(id), kind TEXT NOT NULL,
+    text TEXT NOT NULL, at INTEGER NOT NULL);
+  CREATE INDEX events_by_turn ON events(turn_id);
+  CREATE INDEX turns_by_account ON turns(account_id, created_at);
+  CREATE TABLE chat(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT NOT NULL, text TEXT NOT NULL, task_id INTEGER, at INTEGER NOT NULL);
+  CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  INSERT INTO workspaces(id, name, color, share_reports) VALUES('coordinator', 'Coordinator', '#8a90a6', 0);
+  `,
+];

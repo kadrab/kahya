@@ -1,0 +1,42 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+/** Reads settings from the environment; prepares folders and secrets. */
+export function loadConfig(env = process.env) {
+  const home = env.KAHYA_HOME || path.join(os.homedir(), ".kahya");
+  const dirs = {
+    work: path.join(home, "work"), // copies mounted into containers
+    git: path.join(home, "git"), // host only: trusted git data
+    skills: path.join(home, "skills"),
+    clients: path.join(home, "connections"),
+  };
+  fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+  for (const dir of Object.values(dirs)) fs.mkdirSync(dir, { recursive: true });
+  return {
+    home,
+    dirs,
+    database: path.join(home, "kahya.db"),
+    port: Number(env.KAHYA_PORT || 4700),
+    image: env.KAHYA_IMAGE || "kahya-agent:latest",
+    prefix: env.KAHYA_PREFIX || "kahya",
+    uiToken: persistentSecret(path.join(home, "ui-token")),
+    coordinatorToken: persistentSecret(path.join(home, "mcp-token")),
+    /** The folder mounted as /work in the account's container. */
+    accountWorkDir: (account) => path.join(dirs.work, account.workspace_id, account.id),
+  };
+}
+
+export const newSecret = () => crypto.randomBytes(24).toString("hex");
+export const hashSecret = (secret) => crypto.createHash("sha256").update(String(secret)).digest("hex");
+export function secretsEqual(a, b) {
+  const x = Buffer.from(String(a ?? ""));
+  const y = Buffer.from(String(b ?? ""));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+function persistentSecret(file) {
+  if (!fs.existsSync(file)) fs.writeFileSync(file, newSecret(), { mode: 0o600 });
+  return fs.readFileSync(file, "utf8").trim();
+}

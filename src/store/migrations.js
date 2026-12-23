@@ -53,4 +53,18 @@ export const migrations = [
   ALTER TABLE turns ADD COLUMN check_status TEXT NOT NULL DEFAULT '';
   ALTER TABLE turns ADD COLUMN check_output TEXT NOT NULL DEFAULT '';
   `,
+  // A folder may only be active once; removed projects keep their row for the task history.
+  `
+  CREATE TABLE new_projects(
+    id INTEGER PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id), name TEXT NOT NULL,
+    path TEXT NOT NULL, setup_command TEXT NOT NULL DEFAULT '', check_command TEXT NOT NULL DEFAULT '',
+    copy_history INTEGER NOT NULL DEFAULT 1, removed_at INTEGER, UNIQUE(id, workspace_id));
+  INSERT INTO new_projects(id, workspace_id, name, path, setup_command, check_command)
+    SELECT id, workspace_id, name, path, setup_command, check_command FROM projects;
+  DROP TABLE projects;
+  ALTER TABLE new_projects RENAME TO projects;
+  CREATE UNIQUE INDEX active_project_paths ON projects(path) WHERE removed_at IS NULL;
+  ALTER TABLE turns ADD COLUMN request_id INTEGER REFERENCES chat(id);
+  CREATE INDEX turns_by_request ON turns(request_id);
+  `,
 ];

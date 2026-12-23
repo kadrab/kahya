@@ -86,6 +86,8 @@ async function detail(id) {
   ]);
   const account = accOf(task.account_id);
   const live = ["queued", "running"].includes(task.status);
+  const removed = app.state.removedProjects.some((project) => project.id === task.project_id);
+  const canAct = !live && !removed;
   const hasChanges = diff.files.length > 0 && !task.reviews_task_id;
   return h(
     "section.detail",
@@ -94,15 +96,16 @@ async function detail(id) {
     task.turns.map((t) => turn(t, account)),
     diff.error && h("p.bad", {}, diff.error),
     hasChanges && changes(id, diff.files),
-    hasChanges && !live && !task.applied_at && approval(task, diff),
-    task.applied_at && !live && applied(task),
-    !live && followUp(id, account),
+    hasChanges && canAct && !task.applied_at && approval(task, diff),
+    task.applied_at && canAct && applied(task),
+    canAct && followUp(id, account),
+    removed && h("p.mute", {}, "The project was removed from this workspace, so this task can only be read."),
   );
 }
 
 function detailHead(task, live) {
   const stop = act(() => api(`/tasks/${task.id}/cancel`, {}));
-  const project = app.state.projects.find((p) => p.id === task.project_id);
+  const project = [...app.state.projects, ...app.state.removedProjects].find((p) => p.id === task.project_id);
   return h(
     "header.detail-head",
     {},
@@ -233,7 +236,7 @@ function turn(r, a) {
       r.events.length > 0 &&
         fold(
           "out-" + r.id,
-          `Full output, ${r.events.length} ${r.events.length === 1 ? "step" : "steps"}`,
+          outputTitle(r),
           h("pre", { "data-turn": r.id, "data-scroll": "out-" + r.id }, r.events.map(eventLine)),
           r.status === "running",
         ),
@@ -241,6 +244,10 @@ function turn(r, a) {
       r.status === "queued" && h("p.mute", {}, queueNote(a)),
     ),
   );
+}
+function outputTitle({ events: { length: shown }, event_count: total }) {
+  if (total > shown) return `Output, last ${shown} of ${total} steps`;
+  return `Full output, ${total} ${total === 1 ? "step" : "steps"}`;
 }
 const queueNote = (account) =>
   pausedUntil(account)

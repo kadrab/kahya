@@ -42,6 +42,7 @@ test("Claude output and errors are parsed", () => {
   assert.deepEqual(parse("claude", { type: "result", result: "ok", session_id: "s", usage }), [
     { kind: "session", text: "s" },
     { kind: "usage", in: 3, out: 3 },
+    { kind: "completed" },
     { kind: "final", text: "ok" },
   ]);
   assert.ok(parse("claude", { type: "result", is_error: true, result: "x" }).some((e) => e.kind === "error"));

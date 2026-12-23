@@ -131,7 +131,7 @@ test("caller permissions", () => {
   const limited = new ClientCaller({ id: "c", workspace_id: "workspace-1" });
   assert.throws(() => limited.authorizeStart("workspace-2"), /no access/);
   assert.doesNotThrow(() => limited.authorizeStart("workspace-1"));
-  const turn = new CoordinatorTurn("workspace-1");
+  const turn = new CoordinatorTurn({ onlyWorkspace: "workspace-1" });
   assert.throws(() => turn.authorizeStart("workspace-2"), /cannot start work/);
   for (let i = 0; i < 8; i++) turn.recordStart();
   assert.throws(() => turn.authorizeStart("workspace-1"), /at most/);
@@ -222,4 +222,18 @@ test("stopping the server stops running work and leaves queued work for the next
   assert.equal(kahya.taskService.get(running).status, "failed");
   assert.match(kahya.tasks.lastTurn(running).error, /Kahya was stopped/);
   assert.equal(kahya.taskService.get(queued).status, "queued");
+});
+
+test("a long run shows its latest steps", async () => {
+  const kahya = await createKahya();
+  const { id } = kahya.taskService.dispatch({ workspace: "workspace-1", prompt: "x" });
+  await finished(kahya, id);
+  const turn = kahya.tasks.lastTurn(id);
+  const before = kahya.tasks.eventCount(turn.id);
+  for (const text of ["a", "b", "c"]) kahya.tasks.addEvent(turn.id, { kind: "log", text });
+  assert.deepEqual(
+    kahya.tasks.events(turn.id, 2).map((event) => event.text),
+    ["b", "c"],
+  );
+  assert.equal(kahya.tasks.eventCount(turn.id), before + 3);
 });

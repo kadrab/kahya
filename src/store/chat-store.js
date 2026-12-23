@@ -6,7 +6,14 @@ export class ChatStore {
   }
 
   add(role, text, taskId = null) {
-    this.#db.run("INSERT INTO chat(role,text,task_id,at) VALUES(?,?,?,?)", role, text, taskId, Date.now());
+    const { lastInsertRowid } = this.#db.run(
+      "INSERT INTO chat(role,text,task_id,at) VALUES(?,?,?,?)",
+      role,
+      text,
+      taskId,
+      Date.now(),
+    );
+    return Number(lastInsertRowid);
   }
 
   recent(limit = 200) {

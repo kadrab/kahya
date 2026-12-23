@@ -8,8 +8,9 @@ export class Database {
   constructor(file) {
     this.#db = new Sqlite(file);
     this.#db.pragma("journal_mode = WAL");
-    this.#db.pragma("foreign_keys = ON");
+    this.#db.pragma("foreign_keys = OFF"); // a migration may rebuild a table that others refer to
     this.#migrate();
+    this.#db.pragma("foreign_keys = ON");
   }
 
   get(sql, ...params) {
@@ -37,6 +38,7 @@ export class Database {
     migrations.slice(current).forEach((sql, i) =>
       this.transaction(() => {
         this.#db.exec(sql);
+        if (this.#db.pragma("foreign_key_check").length) throw new Error("The database update left broken references");
         this.#db.pragma(`user_version = ${current + i + 1}`);
       }),
     );

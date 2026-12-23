@@ -1,5 +1,6 @@
 import path from "node:path";
 import { UserError } from "../errors.js";
+import { IS_OPEN } from "../store/task-store.js";
 import { slugify } from "../text.js";
 import { foldersOverlap, resolveProjectFolder } from "../runtime/project-folder.js";
 
@@ -90,10 +91,12 @@ export class Registry {
     const engine = this.#engines.get(engineId);
     if (workspaceId === COORDINATOR_WORKSPACE) this.#checkCoordinator(engine);
     const localUrl = checkLocalUrl(engine, local_url);
-    const id = this.#freeAccountId(slugify(`${workspaceId}-${name || engine.id}`));
+    const accountName = name?.trim() || this.#freeAccountName(workspaceId, engine.name);
+    this.#checkAccountName(workspaceId, accountName);
+    const id = this.#freeAccountId(slugify(`${workspaceId}-${name?.trim() || engine.id}`));
     this.#db.run(
       "INSERT INTO accounts(id,workspace_id,name,engine,model,local_url,good_at,created_at) VALUES(?,?,?,?,?,?,?,?)",
-      ...[id, workspaceId, name || engine.name, engine.id, model, localUrl, good_at, Date.now()],
+      ...[id, workspaceId, accountName, engine.id, model, localUrl, good_at, Date.now()],
     );
     if (!workspace.default_account_id)
       this.#db.run("UPDATE workspaces SET default_account_id=? WHERE id=?", id, workspaceId);
@@ -102,7 +105,9 @@ export class Registry {
   }
 
   updateAccount(id, changes) {
-    const next = { ...this.account(id), ...changes };
+    const account = this.account(id);
+    const next = { ...account, ...changes };
+    if (next.name !== account.name) this.#checkAccountName(account.workspace_id, next.name);
     const localUrl = checkLocalUrl(this.#engines.get(next.engine), next.local_url);
     this.#db.run(
       "UPDATE accounts SET name=?, model=?, good_at=?, local_url=?, auto_resume=? WHERE id=?",
@@ -127,9 +132,18 @@ export class Registry {
 
   // --- projects
   projects(workspaceId = null) {
-    return this.#db.all("SELECT * FROM projects WHERE ?1 IS NULL OR workspace_id=?1 ORDER BY name", { 1: workspaceId });
+    return this.#db.all(
+      "SELECT * FROM projects WHERE removed_at IS NULL AND (?1 IS NULL OR workspace_id=?1) ORDER BY name",
+      { 1: workspaceId },
+    );
   }
 
+  /** Projects removed from their workspace; past tasks still refer to them. */
+  removedProjects() {
+    return this.#db.all("SELECT * FROM projects WHERE removed_at IS NOT NULL ORDER BY name");
+  }
+
+  /** Also finds removed ones. */
   project(id) {
     return this.#db.get("SELECT * FROM projects WHERE id=?", id);
   }
@@ -142,30 +156,51 @@ export class Registry {
       throw new UserError(
         `This folder overlaps "${clash.name}" in the workspace "${this.workspace(clash.workspace_id).name}"`,
       );
+    const projectName = name?.trim() || path.basename(real);
+    this.#checkProjectName(workspaceId, projectName);
     const { lastInsertRowid } = this.#db.run(
       "INSERT INTO projects(workspace_id,name,path,setup_command,check_command) VALUES(?,?,?,?,?)",
-      ...[workspaceId, name || path.basename(real), real, setup_command.trim(), check_command.trim()],
+      ...[workspaceId, projectName, real, setup_command.trim(), check_command.trim()],
     );
     this.#changed("projects");
     return { id: Number(lastInsertRowid) };
   }
 
   updateProject(id, changes) {
-    const project = this.project(id);
-    if (!project) throw new UserError("Project not found", 404);
-    const { setup_command, check_command } = { ...project, ...changes };
+    const project = this.#activeProject(id);
+    const { name, setup_command, check_command, copy_history } = { ...project, ...changes };
+    if (!name.trim()) throw new UserError("Enter a project name");
+    if (name.trim() !== project.name) this.#checkProjectName(project.workspace_id, name.trim());
     this.#db.run(
-      "UPDATE projects SET setup_command=?, check_command=? WHERE id=?",
-      ...[setup_command.trim(), check_command.trim(), id],
+      "UPDATE projects SET name=?, setup_command=?, check_command=?, copy_history=? WHERE id=?",
+      ...[name.trim(), setup_command.trim(), check_command.trim(), copy_history ? 1 : 0, id],
     );
     this.#changed("projects");
   }
 
+  /** Frees the folder for another workspace. With past tasks the record stays, so their history is complete. */
   removeProject(id) {
+    this.#activeProject(id);
+    if (this.#db.get(`SELECT 1 FROM tasks WHERE project_id=? AND ${IS_OPEN}`, id))
+      throw new UserError(
+        "This project has tasks that are running or wait for approval. Finish or dismiss them first.",
+      );
     if (this.#db.get("SELECT 1 FROM tasks WHERE project_id=?", id))
-      throw new UserError("This project has task history and cannot be removed");
-    this.#db.run("DELETE FROM projects WHERE id=?", id);
+      this.#db.run("UPDATE projects SET removed_at=? WHERE id=?", Date.now(), id);
+    else this.#db.run("DELETE FROM projects WHERE id=?", id);
     this.#changed("projects");
+  }
+
+  #activeProject(id) {
+    const project = this.project(id);
+    if (!project || project.removed_at) throw new UserError("Project not found", 404);
+    return project;
+  }
+
+  /** Coordinators choose a project by name, so it has to be unambiguous. */
+  #checkProjectName(workspaceId, name) {
+    if (this.projects(workspaceId).some((project) => project.name === name))
+      throw new UserError(`This workspace already has a project named "${name}". Choose another name.`);
   }
 
   #checkCoordinator(engine) {
@@ -173,16 +208,38 @@ export class Registry {
     if (this.coordinatorAccount()) throw new UserError("There is already a coordinator account");
   }
 
+  #checkAccountName(workspaceId, name) {
+    if (!name.trim()) throw new UserError("Enter an account name");
+    if (this.accounts(workspaceId).some((account) => account.name === name))
+      throw new UserError(`This workspace already has an account named "${name}". Choose another name.`);
+  }
+
   #freeAccountId(base) {
-    const taken = new Set(this.accounts().map((account) => account.id));
-    for (let n = 1; ; n++) {
-      const id = n === 1 ? base : `${base}-${n}`;
-      if (!taken.has(id)) return id;
-    }
+    return firstFree(
+      base,
+      "-",
+      this.accounts().map((account) => account.id),
+    );
+  }
+
+  #freeAccountName(workspaceId, base) {
+    return firstFree(
+      base,
+      " ",
+      this.accounts(workspaceId).map((account) => account.name),
+    );
   }
 
   #changed(what) {
     this.#bus.emit("change", { what });
+  }
+}
+
+/** The base itself, or the base with the first number that is not taken. */
+function firstFree(base, separator, taken) {
+  for (let n = 1; ; n++) {
+    const candidate = n === 1 ? base : `${base}${separator}${n}`;
+    if (!taken.includes(candidate)) return candidate;
   }
 }
 

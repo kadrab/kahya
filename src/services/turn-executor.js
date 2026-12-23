@@ -1,6 +1,6 @@
 import { UserError } from "../errors.js";
 import { isLive } from "../store/task-store.js";
-import { asArgument, withEarlierRequests, withReportRequest } from "./prompts.js";
+import { REPORT_SCHEMA, asArgument, withEarlierRequests, withReportRequest } from "./prompts.js";
 
 const MAX_MINUTES = 60;
 const STOPPED = { status: "cancelled", output: "", error: "" };
@@ -46,7 +46,10 @@ export class TurnExecutor {
     await this.#skillInstaller.install(account, engine, task.skills);
     if (isStopped()) return STOPPED;
 
-    const input = { prompt: this.#promptFor(turn, task), model: turn.model, session: task.session };
+    const input = {
+      ...{ prompt: this.#promptFor(turn, task), model: turn.model, session: task.session },
+      reportSchema: REPORT_SCHEMA,
+    };
     const outcome = await this.#cli.run(account, engine, engine.run(input), {
       ...{ cwd: place.cwd, pidKey: place.pidKey, minutes: MAX_MINUTES, onEvent },
       onSession: (session) => this.#tasks.setSession(task.id, session),
@@ -77,7 +80,8 @@ export class TurnExecutor {
 
   #promptFor(turn, task) {
     const earlier = task.session ? [] : this.#tasks.turns(task.id).filter((other) => other.id < turn.id);
-    return asArgument(withReportRequest(withEarlierRequests(turn.prompt, earlier)));
+    const request = withEarlierRequests(turn.prompt, earlier);
+    return asArgument(withReportRequest(request, { inCopy: !!task.project_id }));
   }
 
   #record(turn, event) {

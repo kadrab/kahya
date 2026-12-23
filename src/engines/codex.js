@@ -7,7 +7,10 @@ const DAY = 24 * HOUR;
 const handlers = {
   "thread.started": (event) => [{ kind: "session", text: event.thread_id }],
   "item.completed": (event) => parseItem(event.item || {}),
-  "turn.completed": ({ usage = {} }) => [{ kind: "usage", in: usage.input_tokens || 0, out: usage.output_tokens || 0 }],
+  "turn.completed": ({ usage = {} }) => [
+    { kind: "usage", in: usage.input_tokens || 0, out: usage.output_tokens || 0 },
+    { kind: "completed" },
+  ],
   "turn.failed": parseFailure,
   error: parseFailure,
 };
@@ -60,6 +63,7 @@ export const codex = {
   skillsDir: ".agents/skills",
   models: [],
   hosts: ["chatgpt.com", "auth.openai.com", "api.openai.com"],
+  // No `reportSchema`: --output-schema shapes the whole reply, so the answer itself would be lost.
   run: ({ prompt, model, session }) => [
     ...["codex", "exec", "--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox"],
     ...optional("--model", model),

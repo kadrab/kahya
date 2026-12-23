@@ -42,7 +42,7 @@ The server runs directly on your computer and uses Node.js, Fastify, dockerode, 
 3. `ProjectCopy` copies the project, including uncommitted changes, into the account's work folder.
 4. Selected skills are installed in the container and the CLI starts.
 5. The adapter turns the output into common events, which are stored and streamed to the UI.
-6. The report block at the end of the reply is extracted and the diff is counted.
+6. The report is read and the diff is counted. Claude Code returns the report as fields that follow a schema; for other CLIs, and as a fallback, it is a labelled block at the end of the reply.
 7. The user applies or dismisses the changes. Applying patches the original folder and does not commit.
 
 A follow-up goes to the same account, the same session and the same copy. If the CLI reported no session, the earlier requests and reports are sent along. When a limit is reached, the task stops with the status "Limit reached"; it is never moved. Changes left by a task that stopped early still wait for approval. When the server stops, it stops running tasks as well.
@@ -81,6 +81,7 @@ The account's work folder is a bind mount, so both sides see the same files and 
 The copy is made when the task starts running, not when it is queued.
 
 - **Git repository:** the server clones it, including its history, then adds your uncommitted changes and untracked files. Files ignored by `.gitignore` and untracked `.env` files are left out. The `origin` remote is removed.
+- **Git repository, history turned off in the project settings:** the same files, in a new repository with a single commit.
 - **Subfolder of a repository:** only the files git lists there are copied, by the same rules and without the history.
 - **Folder without git:** files are copied, except `.git`, `node_modules`, `.venv`, `venv`, `.env` and `.DS_Store`.
 
@@ -145,6 +146,10 @@ Account containers join an internal Docker network that has no route to the inte
 
 When a CLI reports a limit, `UsageLimits` pauses the account until the earliest reset of a used-up limit, and `TaskRunner` skips it. The queue is looked at every minute, so a pause also ends correctly after the computer slept. With `auto_resume`, the interrupted task is queued again on the same account; after five interruptions in a row it is given back to the user.
 
+### Projects that move
+
+A folder can be active in one workspace only. Removing a project that has past tasks marks it as removed instead of deleting it, so the composite foreign keys of those tasks stay valid. `TaskService` refuses to continue, review, apply or undo them, because the folder may belong to another workspace by then. Copies made earlier stay with the first workspace's account.
+
 ### Container updates
 
 A container carries the id of its image and a version of its options as labels. If either is out of date, it is replaced the first time the account is used after the server starts, never while the server runs, because a task or terminal could be active in it.
@@ -160,6 +165,8 @@ A connection can cover all workspaces or just one. A connection to all workspace
 ### Built-in coordinator
 
 It runs in a container without project folders and can only use the MCP tools, only while it is replying. A reply triggered by a report can start work in that report's workspace only.
+
+Because such work leads to new reports, a chain could go on without the user. Every turn therefore stores the chat message it goes back to (`turns.request_id`). One reply can start 8 tasks and one message 20 runs in total, counted in the database, so a restart does not reset it. After that the coordinator has to ask the user.
 
 ### MCP tools
 
@@ -182,7 +189,7 @@ Users can define a simple CLI in the UI. For full support, add an adapter in `sr
 ## Known gaps
 
 - The proxy cannot tell what is sent to an allowed host, and only HTTP and HTTPS can leave; git over SSH does not work in a container.
-- The built-in coordinator uses one conversation for all workspaces.
+- The built-in coordinator uses one conversation for all workspaces until the user starts a new one.
 - Its message queue is in memory, so undelivered reports are lost on restart. Tasks are not.
 - Only Claude Code and Codex say when a limit resets; other accounts are tried again after 30 minutes.
 - If the project changed in a conflicting way, the patch is rejected as a whole and there is no assisted merge.

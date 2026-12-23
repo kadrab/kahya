@@ -1,3 +1,5 @@
+import { currentRows } from "./usage-limits.js";
+
 /** The overview a coordinator sees. Contains no folder paths. */
 export class WorkspaceOverview {
   #registry;
@@ -30,7 +32,7 @@ export class WorkspaceOverview {
 
   #account(account) {
     const { id, name, engine, model, good_at } = account;
-    const quota = account.quota ? JSON.parse(account.quota).rows || [] : [];
+    const quota = account.quota ? currentRows(JSON.parse(account.quota).rows) : [];
     return {
       ...{ id, name, engine, model, good_at },
       busy: this.#runner.isBusy(id),

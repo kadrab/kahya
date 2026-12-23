@@ -91,7 +91,9 @@ function taskRoutes(app, { tasks, taskService, runner }) {
   app.get("/api/tasks/:id", async ({ params }) => ({
     ...taskService.get(params.id),
     reviews: tasks.reviewsOf(params.id),
-    turns: tasks.turns(params.id).map((turn) => ({ ...turn, events: tasks.events(turn.id) })),
+    turns: tasks
+      .turns(params.id)
+      .map((turn) => ({ ...turn, events: tasks.events(turn.id), event_count: tasks.eventCount(turn.id) })),
   }));
   app.get("/api/tasks/:id/diff", async ({ params }) => diffView(await taskService.diff(params.id)));
   app.post("/api/tasks/:id/continue", async ({ params, body }) => taskService.continue(params.id, body.prompt));
@@ -121,6 +123,10 @@ function chatRoutes(app, { chat, coordinator }) {
     "/api/chat/stop",
     done(() => coordinator.stop()),
   );
+  app.post(
+    "/api/chat/new",
+    done(() => coordinator.startNewConversation()),
+  );
 }
 
 function clientRoutes(app, { clients }) {
@@ -145,6 +151,7 @@ async function describeState({ registry, engines, skills, tasks, runner, runtime
     engines: engines.list().map(describeEngine),
     accounts: await Promise.all(accounts),
     projects: registry.projects(),
+    removedProjects: registry.removedProjects(),
     skills: skills.all(),
     clients: clients.list(),
     open: tasks.open(),

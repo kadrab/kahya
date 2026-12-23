@@ -32,6 +32,9 @@ export class UsageLimits {
   }
 }
 
+/** Rows that still hold: after its reset, a stored percentage says nothing about the new period. */
+export const currentRows = (rows = [], now = Date.now()) => rows.filter((row) => !row.resets || row.resets > now);
+
 /**
  * The earliest reset among the used-up limits. A later one may belong to another model; if it does
  * apply, the next attempt ends in a new pause.

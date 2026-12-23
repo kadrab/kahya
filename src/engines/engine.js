@@ -4,13 +4,17 @@
  *
  * Commands are always argv arrays; user text never goes through a shell.
  *
- * @typedef {{ prompt: string, model?: string, session?: string }} RunInput
+ * @typedef {{ prompt: string, model?: string, session?: string, reportSchema?: object }} RunInput
+ *   `reportSchema`: pass it on only if the CLI can return it next to its normal reply.
  * @typedef {{ code: number|null, out: string, err: string }} CommandResult
  * @typedef {{ url: string, token: string }} McpEndpoint
  * @typedef {{ path: string, content: string }} ConfigFile  Path relative to the home or connection folder.
  * @typedef {{ kind: "session"|"text"|"final"|"tool"|"log"|"error"|"limit", text: string,
  *     continues?: boolean }  `continues`: append the text without a gap.
- *   | { kind: "usage", in: number, out: number }} EngineEvent
+ *   | { kind: "usage", in: number, out: number }
+ *   | { kind: "completed" }                 The CLI finished its turn; errors before it were temporary.
+ *   | { kind: "report", report: object }    A report that follows `reportSchema`.
+ *   } EngineEvent
  *
  * @typedef {object} Engine
  * @property {string} id

@@ -6,11 +6,11 @@ import { ProjectCopy } from "../src/runtime/project-copy.js";
 import { foldersOverlap, resolveProjectFolder } from "../src/runtime/project-folder.js";
 import { createRepo, sh, tempDir } from "./support/kahya.js";
 
-async function copyOf(project) {
+async function copyOf(project, options) {
   const root = tempDir();
   const work = path.join(root, "work");
   const gitDir = path.join(root, "git");
-  const copy = new ProjectCopy({ work, gitDir, project });
+  const copy = new ProjectCopy({ work, gitDir, project, ...options });
   await copy.prepare();
   const files = async () => (await copy.diff()).files.map(({ file }) => file).sort();
   const apply = async () => copy.apply((await copy.diff()).tree);
@@ -208,4 +208,27 @@ test("folder checks", () => {
     assert.throws(() => resolveProjectFolder(input, root), undefined, input);
   assert.ok(foldersOverlap("/a/b", "/a/b/c"));
   assert.ok(!foldersOverlap("/a/b", "/a/bc"));
+});
+
+test("without the history, old commits stay out of the copy and changes still apply", async () => {
+  const project = createRepo();
+  write(project, "key.txt", "old secret\n");
+  sh(project, "add", "-A");
+  sh(project, "commit", "-qm", "add key");
+  sh(project, "rm", "-q", "key.txt");
+  sh(project, "commit", "-qm", "remove key");
+  write(project, "a.txt", "one\nuncommitted\n");
+  write(project, "secret", "ignored");
+
+  const full = await copyOf(project);
+  assert.match(sh(full.work, "log", "--all", "-p"), /old secret/);
+  const { work, read, files, apply } = await copyOf(project, { withHistory: false });
+  assert.doesNotMatch(sh(work, "log", "--all", "-p"), /old secret/);
+  assert.equal(sh(work, "rev-list", "--all", "--count").trim(), "1");
+  assert.equal(read("a.txt"), "one\nuncommitted\n");
+  assert.ok(!fs.existsSync(path.join(work, "secret")));
+  assert.deepEqual(await files(), []);
+  fs.appendFileSync(path.join(work, "a.txt"), "agent\n");
+  await apply();
+  assert.equal(fs.readFileSync(path.join(project, "a.txt"), "utf8"), "one\nuncommitted\nagent\n");
 });

@@ -66,7 +66,11 @@ function menuItems(account, isCoordinator) {
 }
 
 function quota({ quota: data, auth }) {
-  if (data?.rows?.length) return h(".quota", {}, data.rows.map(meter));
+  if (data?.rows?.length) {
+    const rows = data.rows.filter((row) => !row.resets || row.resets > Date.now());
+    if (rows.length) return h(".quota", {}, rows.map(meter));
+    return h("p.mute", {}, "The limits have reset since the last check. Refresh to see the current usage.");
+  }
   return data?.note && auth?.ok ? h("p.mute", {}, data.note) : null;
 }
 

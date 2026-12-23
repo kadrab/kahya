@@ -76,6 +76,8 @@ button.nav-link { width: 100%; border: 0; background: none; font-weight: inherit
 .msg > p { white-space: pre-wrap; }
 .msg.user { width: fit-content; max-width: min(76%, 580px); margin-right: max(0px, calc((100% - 760px) / 2)); background: var(--surface); border: 1px solid var(--line); border-radius: 14px 14px 3px 14px; padding: 10px 15px; }
 .msg.error { color: var(--bad); }
+.msg.divider { display: flex; align-items: center; gap: 12px; color: var(--mute); font-size: 14px; }
+.msg.divider::before, .msg.divider::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .msg .link { margin-top: 6px; font-size: 14px; }
 .thinking { display: flex; align-items: center; gap: 8px; color: var(--mute); }
 .prose > * + * { margin-top: 8px; } .prose ul, .prose ol { padding-left: 22px; }

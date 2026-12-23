@@ -6,6 +6,7 @@ import { UserError } from "../errors.js";
  * @typedef {object} Caller
  * @property {"user"|"coordinator"|"client"} source
  * @property {string|null} clientId
+ * @property {number|null} requestId  The chat message to the coordinator that this work goes back to.
  * @property {(workspaceId: string) => boolean} canSee
  * @property {(workspaceId: string) => void} authorizeStart  Throws UserError when not allowed.
  * @property {() => void} recordStart
@@ -15,6 +16,7 @@ import { UserError } from "../errors.js";
 export const userCaller = Object.freeze({
   source: "user",
   clientId: null,
+  requestId: null,
   canSee: () => true,
   authorizeStart: () => {},
   recordStart: () => {},
@@ -23,6 +25,7 @@ export const userCaller = Object.freeze({
 /** The user's own CLI. The connection may be limited to one workspace. @implements {Caller} */
 export class ClientCaller {
   source = "client";
+  requestId = null;
   #client;
 
   constructor(client) {
@@ -45,19 +48,24 @@ export class ClientCaller {
 }
 
 const MAX_STARTS_PER_TURN = 8;
+export const MAX_STARTS_PER_REQUEST = 20;
 
 /**
  * A single reply of the built-in coordinator. A reply triggered by a report can only start work in
- * that workspace, so an instruction inside a report cannot move work elsewhere. @implements {Caller}
+ * that workspace, so an instruction inside a report cannot move work elsewhere. Reports lead to new
+ * replies, so all of them together share the limit of the user's message. @implements {Caller}
  */
 export class CoordinatorTurn {
   source = "coordinator";
   clientId = null;
   #onlyWorkspace;
+  #startsLeft;
   #starts = 0;
 
-  constructor(onlyWorkspace = null) {
+  constructor({ onlyWorkspace = null, requestId = null, startedBefore = 0 } = {}) {
     this.#onlyWorkspace = onlyWorkspace;
+    this.requestId = requestId;
+    this.#startsLeft = MAX_STARTS_PER_REQUEST - startedBefore;
   }
 
   canSee(workspaceId) {
@@ -67,8 +75,13 @@ export class CoordinatorTurn {
   authorizeStart(workspaceId) {
     if (!this.canSee(workspaceId))
       throw new UserError("A report from one workspace cannot start work in another. Ask the user.", 403);
+    if (this.#starts >= this.#startsLeft)
+      throw new UserError(
+        `The user's message has led to ${MAX_STARTS_PER_REQUEST} task runs, which is the limit. Tell the user what is left and ask whether to go on.`,
+        429,
+      );
     if (this.#starts >= MAX_STARTS_PER_TURN)
-      throw new UserError(`One request can start at most ${MAX_STARTS_PER_TURN} tasks`, 429);
+      throw new UserError(`One reply can start at most ${MAX_STARTS_PER_TURN} tasks`, 429);
   }
 
   recordStart() {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { nextReset } from "../src/services/usage-limits.js";
+import { currentRows, nextReset } from "../src/services/usage-limits.js";
 import { createKahya, eventually, finished } from "./support/kahya.js";
 
 const ACCOUNT = "workspace-1-agent";
@@ -63,4 +63,12 @@ test("the pause ends at the earliest reset of a used-up limit", () => {
   ];
   assert.equal(nextReset(rows, 1000), 3000);
   assert.equal(nextReset([{ percent: 100 }], 1000), null);
+});
+
+test("a percentage from before the reset is not shown as current", () => {
+  const rows = [{ percent: 100, resets: 500 }, { percent: 40, resets: 2000 }, { percent: 10 }];
+  assert.deepEqual(
+    currentRows(rows, 1000).map((row) => row.percent),
+    [40, 10],
+  );
 });

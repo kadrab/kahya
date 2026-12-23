@@ -6,9 +6,9 @@ import { git, gitText, splitNul } from "./git.js";
 const SKIPPED = new Set([".git", "node_modules", ".venv", "venv", ".DS_Store", ".env"]);
 
 /** Copies a project folder, including uncommitted changes. The original is only read. */
-export async function copyProject(project, target) {
+export async function copyProject(project, target, { withHistory = true } = {}) {
   const repository = await enclosingRepository(project);
-  if (repository === project && (await hasCommits(repository))) return cloneRepository(project, target);
+  if (withHistory && repository === project && (await hasCommits(repository))) return cloneRepository(project, target);
   if (repository) await copyFiles(project, target, await listFiles(project, ["--cached", "--others"]));
   else await copyTree(project, target, (source) => source === project || !SKIPPED.has(path.basename(source)));
   await git(["init", "--quiet"], { cwd: target });

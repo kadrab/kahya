@@ -37,7 +37,34 @@ Tests: ...
 Open items: ...
 </REPORT>`;
 
-export const withReportRequest = (prompt) => prompt + REPORT_REQUEST;
+const COPY_NOTE = `
+
+---
+You work in a copy of the project. The user reviews your changes and applies them to the original, so do not push or deploy anything. Files such as .env and installed dependencies may be missing on purpose: do not invent secrets, and name what you needed under Open items.`;
+
+export const withReportRequest = (prompt, { inCopy }) => prompt + (inCopy ? COPY_NOTE : "") + REPORT_REQUEST;
+
+const text = (description) => ({ type: "string", description });
+/** The same report as fields, for CLIs that can return one next to their reply. */
+export const REPORT_SCHEMA = {
+  type: "object",
+  properties: {
+    status: { type: "string", enum: ["completed", "partial", "not completed"] },
+    changes: text("What you changed"),
+    tests: text("Which tests you ran and their result, or that you ran none"),
+    open_items: text("What is left, missing or uncertain"),
+  },
+  required: ["status", "changes", "tests", "open_items"],
+  additionalProperties: false,
+};
+
+const REPORT_LABELS = { status: "Status", changes: "Changes", tests: "Tests", open_items: "Open items" };
+/** Every report is stored in the labelled form, whichever way it arrived. */
+export const formatReport = (fields) =>
+  Object.entries(REPORT_LABELS)
+    .filter(([key]) => typeof fields[key] === "string" && fields[key].trim())
+    .map(([key, label]) => `${label}: ${fields[key].trim()}`)
+    .join("\n");
 
 /** Some CLIs read an argument that starts with a hyphen as an option, for example a list item. */
 export const asArgument = (prompt) => (prompt.startsWith("-") ? "\n" + prompt : prompt);

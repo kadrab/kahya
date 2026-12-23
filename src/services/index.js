@@ -59,7 +59,7 @@ export function createServices({ config, runtime, builtin = builtinEngines }) {
     projectCommands: new ProjectCommands(runtime),
   });
   const runner = new TaskRunner({ tasks, taskService, registry, engines, accounts, limits, executor, bus });
-  const coordinator = new Coordinator({ registry, engines, accounts, cli, chat, settings, bus });
+  const coordinator = new Coordinator({ registry, engines, accounts, cli, tasks, chat, settings, bus });
   const overview = new WorkspaceOverview({ registry, tasks, skills, runner });
 
   const start = async () => {

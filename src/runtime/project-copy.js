@@ -26,12 +26,14 @@ export class ProjectCopy {
   #work;
   #gitDir;
   #project;
+  #withHistory;
 
-  /** @param {{ work: string, gitDir: string, project?: string|null }} folders */
-  constructor({ work, gitDir, project = null }) {
+  /** @param {{ work: string, gitDir: string, project?: string|null, withHistory?: boolean }} options */
+  constructor({ work, gitDir, project = null, withHistory = true }) {
     this.#work = work;
     this.#gitDir = gitDir;
     this.#project = project;
+    this.#withHistory = withHistory;
   }
 
   /**
@@ -50,7 +52,7 @@ export class ProjectCopy {
     }
     if (reviewed) await reviewed.#exportTo(this.#work, this);
     else {
-      await copyProject(this.#project, this.#work);
+      await copyProject(this.#project, this.#work, { withHistory: this.#withHistory });
       await this.#commitStart();
     }
     await git(["init", "--quiet", "--bare", this.#gitDir]);

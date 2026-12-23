@@ -43,9 +43,13 @@ function claudeUsage(usage = {}) {
   };
 }
 
-function claudeResult({ is_error: failed, result, errors, subtype }) {
+function claudeResult({ is_error: failed, result, errors, subtype, structured_output: report }) {
   if (failed) return [{ kind: "error", text: asText(result || errors || subtype) }];
-  return typeof result === "string" ? [{ kind: "final", text: result }] : [];
+  return [
+    { kind: "completed" },
+    // With a report, `result` only repeats it as JSON.
+    ...(report ? [{ kind: "report", report }] : typeof result === "string" ? [{ kind: "final", text: result }] : []),
+  ];
 }
 
 const sessionEvent = (id) => (id ? [{ kind: "session", text: id }] : []);

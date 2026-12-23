@@ -57,14 +57,18 @@ Pick a workspace under the message box, describe the task and press Enter. When 
 - **Review with** lets another account of the same workspace look at changes that wait for approval. It works on its own copy and cannot change them.
 - **Notify me** in the menu shows a browser notification when a task ends while the page is in the background.
 
-### Commands for a project
+### Project settings
 
-Choose **Commands** next to a folder to have Kahya run commands in the copy, inside the account's container:
+Choose **Settings** next to a folder to have Kahya run commands in the copy, inside the account's container:
 
 - **Prepare the copy**, for example `npm ci`: once, before the agent starts.
 - **Check the changes**, for example `npm test`: after the agent, when files changed. The result is shown next to the agent's own report. Files it leaves behind count as changes unless git ignores them.
 
 Each may take up to 15 minutes. A task itself may run for 60 minutes.
+
+Turn off **Include the git history in copies** if old commits hold secrets. Agents then get the current files in a repository with a single commit.
+
+To move a folder to another workspace, remove it from the first one and add it to the other. Finish or dismiss its open tasks before that. Past tasks stay in the first workspace and can still be read there, but no longer continued, applied or undone.
 
 ### When a usage limit is reached
 
@@ -99,6 +103,8 @@ Your CLI finds the right workspace, delegates the task, waits for it and passes 
 ### 4. Built-in coordinator (optional)
 
 Prefer to stay in the browser? Add a coordinator account under **Connections**. It runs in a container without any project folders, routes what you write in Chat and gets reports on its own. Claude Code and OpenCode can take this role.
+
+It may start follow-up work when a report comes in. One message from you can lead to at most 20 task runs; then it has to ask you. **New conversation** makes it forget what was said before, which also keeps its context small.
 
 ## Supported worker CLIs
 

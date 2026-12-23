@@ -1,9 +1,10 @@
 import { UserError } from "../errors.js";
-import { CoordinatorTurn } from "./callers.js";
+import { CoordinatorTurn, MAX_STARTS_PER_REQUEST } from "./callers.js";
 import { COORDINATOR_PROMPT, asArgument } from "./prompts.js";
 
 const PID_KEY = "coord";
 const MAX_MINUTES = 5;
+const sessionKey = (account) => `coord-session:${account.id}`;
 const STATUS_TEXT = { done: "done", limit: "usage limit reached", failed: "failed" };
 
 const checkText = ({ check_status: result }) =>
@@ -15,6 +16,7 @@ export class Coordinator {
   #engines;
   #accounts;
   #cli;
+  #tasks;
   #chat;
   #settings;
   #bus;
@@ -23,11 +25,12 @@ export class Coordinator {
   /** Permissions of the current reply; MCP calls are limited by it. @type {CoordinatorTurn|null} */
   currentTurn = null;
 
-  constructor({ registry, engines, accounts, cli, chat, settings, bus }) {
+  constructor({ registry, engines, accounts, cli, tasks, chat, settings, bus }) {
     this.#registry = registry;
     this.#engines = engines;
     this.#accounts = accounts;
     this.#cli = cli;
+    this.#tasks = tasks;
     this.#chat = chat;
     this.#settings = settings;
     this.#bus = bus;
@@ -39,8 +42,17 @@ export class Coordinator {
   ask(text) {
     if (!text?.trim()) throw new UserError("The message is empty");
     if (!this.#registry.coordinatorAccount()) throw new UserError("Add a coordinator account first");
-    this.#say("user", text.trim());
-    this.#enqueue({ text: text.trim(), workspace: null, taskId: null });
+    const requestId = this.#say("user", text.trim());
+    this.#enqueue({ text: text.trim(), workspace: null, taskId: null, requestId });
+  }
+
+  /** The next message starts without the memory of the earlier ones. What was said stays on screen. */
+  startNewConversation() {
+    const account = this.#registry.coordinatorAccount();
+    if (!account) throw new UserError("Add a coordinator account first");
+    if (this.currentTurn) throw new UserError("The coordinator is still replying. Wait or stop it first.");
+    this.#settings.delete(sessionKey(account));
+    this.#say("divider", "New conversation");
   }
 
   async stop() {
@@ -64,7 +76,7 @@ export class Coordinator {
     const text = `[SYSTEM] Task #${task.id} (${workspace.name} / ${account.name}) status: ${STATUS_TEXT[task.status]}.${checkText(turn)}
 ${body}
 Summarise it briefly for the user.`;
-    this.#enqueue({ text, workspace: workspace.id, taskId: task.id });
+    this.#enqueue({ text, workspace: workspace.id, taskId: task.id, requestId: turn.request_id });
   }
 
   #enqueue(message) {
@@ -76,7 +88,7 @@ Summarise it briefly for the user.`;
     const account = this.#registry.coordinatorAccount();
     if (this.currentTurn || !this.#inbox.length || !account) return;
     const message = this.#inbox.shift();
-    this.currentTurn = new CoordinatorTurn(message.workspace);
+    this.currentTurn = this.#permissionsFor(message);
     this.#bus.emit("change", { what: "coordinator" });
     try {
       const outcome = await this.#answer(account, message.text);
@@ -90,21 +102,31 @@ Summarise it briefly for the user.`;
     this.#drain();
   }
 
+  /** Work from before requests were counted has no request; its reports cannot start more on their own. */
+  #permissionsFor({ workspace, requestId }) {
+    const startedBefore = requestId ? this.#tasks.turnsForRequest(requestId) : MAX_STARTS_PER_REQUEST;
+    return new CoordinatorTurn({ onlyWorkspace: workspace, requestId, startedBefore });
+  }
+
   async #answer(account, prompt) {
     const engine = this.#engines.get(account.engine);
-    const sessionKey = `coord-session:${account.id}`;
     await this.#accounts.prepare(account);
-    const input = { prompt: asArgument(prompt), model: account.model, session: this.#settings.get(sessionKey) };
+    const input = {
+      prompt: asArgument(prompt),
+      model: account.model,
+      session: this.#settings.get(sessionKey(account)),
+    };
     return this.#cli.run(account, engine, engine.coordinator.run(input, COORDINATOR_PROMPT), {
       cwd: "/work",
       pidKey: PID_KEY,
       minutes: MAX_MINUTES,
-      onSession: (session) => this.#settings.set(sessionKey, session),
+      onSession: (session) => this.#settings.set(sessionKey(account), session),
     });
   }
 
   #say(role, text, taskId = null) {
-    this.#chat.add(role, text, taskId);
+    const id = this.#chat.add(role, text, taskId);
     this.#bus.emit("change", { what: "chat" });
+    return id;
   }
 }

@@ -45,8 +45,7 @@ export class TaskService {
       projectId: chosenProject?.id ?? null,
       title: text.split("\n")[0].slice(0, TITLE_LENGTH),
       reason: reason || (account ? "" : "Default account of the workspace"),
-      source: caller.source,
-      clientId: caller.clientId,
+      ...originOf(caller),
       skills: this.#chooseSkills(workspace, text, skills),
       prompt: text,
     });
@@ -58,8 +57,8 @@ export class TaskService {
     caller.authorizeStart(task.workspace_id);
     requireSettled(task);
     const account = this.#registry.account(task.account_id);
-    const { source, clientId } = caller;
-    this.#tasks.requeue(id, { account, prompt: requireText(prompt, "The message is empty"), source, clientId });
+    this.#requireProject(task);
+    this.#tasks.requeue(id, { account, prompt: requireText(prompt, "The message is empty"), ...originOf(caller) });
     this.copyOf(task).startNextRound();
     return this.#queued(id, caller);
   }
@@ -70,6 +69,7 @@ export class TaskService {
     caller.authorizeStart(task.workspace_id);
     requireSettled(task);
     if (!task.changed || task.applied_at) throw new UserError("There are no changes waiting for approval");
+    this.#requireProject(task);
     const workspace = this.#registry.requireWorkspace(task.workspace_id);
     const other = this.#registry.accounts(workspace.id).find((account) => account.id !== task.account_id);
     if (!wanted && !other) throw new UserError(`${workspace.name} has no second account for a review`);
@@ -79,7 +79,7 @@ export class TaskService {
     const reviewId = this.#tasks.create({
       ...{ workspaceId: workspace.id, account, projectId: task.project_id, reviews: id },
       ...{ title: `Review: ${task.title}`.slice(0, TITLE_LENGTH), reason: `Review of task ${id}` },
-      ...{ source: caller.source, clientId: caller.clientId },
+      ...originOf(caller),
       skills: this.#chooseSkills(workspace, "", [REVIEW_SKILL]),
       prompt: reviewPrompt(this.#tasks.turns(id)),
     });
@@ -94,8 +94,8 @@ export class TaskService {
     if (interrupted.length > MAX_AUTOMATIC_RESUMES) return false;
     const account = this.#registry.account(task.account_id);
     const { source, client_id: clientId } = task;
-    const [{ prompt }] = interrupted;
-    this.#tasks.requeue(task.id, { account, prompt: resumePrompt(prompt), source, clientId });
+    const [{ prompt, request_id: requestId }] = interrupted;
+    this.#tasks.requeue(task.id, { account, prompt: resumePrompt(prompt), source, clientId, requestId });
     this.#changed(task.id);
     return true;
   }
@@ -103,10 +103,12 @@ export class TaskService {
   copyOf(task) {
     const folder = `task-${task.id}`;
     const account = this.#registry.account(task.account_id);
+    const project = task.project_id ? this.#registry.project(task.project_id) : null;
     return new ProjectCopy({
       work: path.join(this.#config.accountWorkDir(account), folder),
       gitDir: path.join(this.#config.dirs.git, folder),
-      project: task.project_id && this.#registry.project(task.project_id).path,
+      project: project?.path,
+      withHistory: !!project?.copy_history,
     });
   }
 
@@ -122,6 +124,7 @@ export class TaskService {
     if (task.applied_at) throw new UserError("These changes have already been applied");
     if (task.reviews_task_id) throw new UserError("A review has no changes to apply");
     if (!task.project_id) throw new UserError("This task is not linked to a project");
+    this.#requireProject(task);
     const files = await this.copyOf(task).apply(tree);
     this.#tasks.markApplied(id);
     this.#changed(id);
@@ -133,6 +136,7 @@ export class TaskService {
     const task = this.get(id);
     requireSettled(task);
     if (!task.applied_at) throw new UserError("These changes are not applied");
+    this.#requireProject(task);
     await this.copyOf(task).undo();
     this.#tasks.markUndone(id);
     this.#changed(id);
@@ -161,13 +165,25 @@ export class TaskService {
     return this.get(id, caller);
   }
 
+  /** The folder may belong to another workspace by now, so earlier tasks no longer touch it. */
+  #requireProject(task) {
+    if (task.project_id && this.#registry.project(task.project_id).removed_at)
+      throw new UserError("The project of this task was removed from the workspace. The task can only be read.");
+  }
+
+  /** By id (a number) or by name. */
   #chooseProject(workspace, wanted) {
     const projects = this.#registry.projects(workspace.id);
     if (wanted != null && wanted !== "") {
-      const project = projects.find((p) => String(p.id) === String(wanted) || p.name === wanted);
-      if (!project)
+      const matches = projects.filter((project) => project.id === wanted || project.name === wanted);
+      if (!matches.length)
         throw new UserError(`There is no project "${wanted}" in ${workspace.name}. The task was not sent.`, 403);
-      return project;
+      if (matches.length > 1)
+        throw new UserError(
+          `${workspace.name} has several projects named "${wanted}". The user has to rename one in Kahya first.`,
+          422,
+        );
+      return matches[0];
     }
     if (projects.length > 1)
       throw new UserError(
@@ -207,6 +223,9 @@ export class TaskService {
     this.#bus.emit("change", { what: "tasks", id });
   }
 }
+
+/** Who a task goes back to; stored with it. */
+const originOf = ({ source, clientId, requestId }) => ({ source, clientId, requestId });
 
 function requireText(text, message) {
   if (!text?.trim()) throw new UserError(message);

@@ -4,6 +4,8 @@ export const isLive = (task) => LIVE.includes(task.status);
 // Work that stopped early can have changes too; hiding them would lose them.
 const PENDING_APPROVAL =
   "status NOT IN ('queued','running') AND changed>0 AND applied_at IS NULL AND closed_at IS NULL";
+/** SQL condition for live tasks and those waiting for approval. */
+export const IS_OPEN = `(status IN ('queued','running') OR (${PENDING_APPROVAL}))`;
 const HOUR = 3_600_000;
 
 /** The only access point for task, turn and event records. Contains no business rules. */
@@ -29,14 +31,11 @@ export class TaskStore {
       .map((row) => ({ ...row, skills: JSON.parse(row.skills) }));
   }
 
-  /** Live tasks and those waiting for approval. */
   open() {
-    return this.#db.all(
-      `SELECT * FROM tasks WHERE status IN ('queued','running') OR (${PENDING_APPROVAL}) ORDER BY updated_at DESC`,
-    );
+    return this.#db.all(`SELECT * FROM tasks WHERE ${IS_OPEN} ORDER BY updated_at DESC`);
   }
 
-  create({ workspaceId, account, projectId, title, reason, source, clientId, skills, prompt, reviews = null }) {
+  create({ workspaceId, account, projectId, title, reason, source, clientId, skills, prompt, reviews, requestId }) {
     return this.#db.transaction(() => {
       const now = Date.now();
       const { lastInsertRowid } = this.#db.run(
@@ -51,22 +50,22 @@ export class TaskStore {
           source,
           clientId,
           JSON.stringify(skills),
-          reviews,
+          reviews ?? null,
           now,
           now,
         ],
       );
       const id = Number(lastInsertRowid);
-      this.#addTurn(id, account, prompt, now);
+      this.#addTurn(id, account, { prompt, requestId }, now);
       return id;
     });
   }
 
   /** Applied changes no longer count as pending. */
-  requeue(id, { account, prompt, source, clientId }) {
+  requeue(id, { account, prompt, source, clientId, requestId }) {
     this.#db.transaction(() => {
       const now = Date.now();
-      this.#addTurn(id, account, prompt, now);
+      this.#addTurn(id, account, { prompt, requestId }, now);
       this.#db.run(
         `UPDATE tasks SET status='queued', source=?, client_id=?, changed=iif(applied_at IS NULL, changed, 0),
            applied_at=NULL, closed_at=NULL, updated_at=? WHERE id=?`,
@@ -102,6 +101,11 @@ export class TaskStore {
 
   turns(taskId) {
     return this.#db.all("SELECT * FROM turns WHERE task_id=? ORDER BY id", taskId);
+  }
+
+  /** How many turns one message to the coordinator has led to so far. */
+  turnsForRequest(requestId) {
+    return this.#db.get("SELECT count(*) n FROM turns WHERE request_id=?", requestId).n;
   }
 
   lastTurn(taskId) {
@@ -145,8 +149,16 @@ export class TaskStore {
     this.#db.run("INSERT INTO events(turn_id,kind,text,at) VALUES(?,?,?,?)", turnId, kind, text, Date.now());
   }
 
+  /** The latest events: the end of a long run says more than its beginning. */
   events(turnId, limit = 2000) {
-    return this.#db.all("SELECT kind,text FROM events WHERE turn_id=? ORDER BY id LIMIT ?", turnId, limit);
+    return this.#db.all(
+      "SELECT kind,text FROM (SELECT * FROM events WHERE turn_id=? ORDER BY id DESC LIMIT ?) ORDER BY id",
+      ...[turnId, limit],
+    );
+  }
+
+  eventCount(turnId) {
+    return this.#db.get("SELECT count(*) n FROM events WHERE turn_id=?", turnId).n;
   }
 
   // --- summaries
@@ -168,10 +180,10 @@ export class TaskStore {
     );
   }
 
-  #addTurn(taskId, account, prompt, now) {
+  #addTurn(taskId, account, { prompt, requestId = null }, now) {
     this.#db.run(
-      "INSERT INTO turns(task_id,account_id,model,prompt,status,created_at) VALUES(?,?,?,?,'queued',?)",
-      ...[taskId, account.id, account.model, prompt, now],
+      "INSERT INTO turns(task_id,account_id,model,prompt,request_id,status,created_at) VALUES(?,?,?,?,?,'queued',?)",
+      ...[taskId, account.id, account.model, prompt, requestId, now],
     );
   }
 }

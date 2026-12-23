@@ -7,10 +7,11 @@ const LOCAL_TOOLS = ["Bash", "Read", "Edit", "Write", "NotebookEdit", "Glob", "G
 const mcpConfig = ({ url, token }) =>
   json({ mcpServers: { [MCP_NAME]: { type: "http", url, headers: { Authorization: bearer(token) } } } });
 
-const run = ({ prompt, model, session }) => [
+const run = ({ prompt, model, session, reportSchema }) => [
   ...["claude", "-p", prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions"],
   ...optional("--model", model),
   ...optional("--resume", session),
+  ...optional("--json-schema", reportSchema && JSON.stringify(reportSchema)),
 ];
 
 function parseAuth({ out }) {

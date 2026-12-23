@@ -38,7 +38,7 @@ export async function chatPage() {
     app.state.coordBusy && thinking(),
     !messages.length && welcome(areas, canSend),
   );
-  return h(".chat-page", {}, h("section.chat", {}, log, canSend && composer(coord, areas)), rail());
+  return h(".chat-page", {}, h("section.chat", {}, log, canSend && composer(coord, areas, messages)), rail());
 }
 
 const isValidTarget = (coord, areas) => (target === COORDINATOR ? !!coord : areas.some((area) => area.id === target));
@@ -51,6 +51,13 @@ const thinking = () =>
     h("button.quiet", { onclick: act(() => api("/chat/stop", {})) }, "Stop"),
   );
 
+const newConversation = act(async () => {
+  await api("/chat/new", {});
+  toast("The coordinator starts fresh with your next message.");
+});
+/** Only useful when something was said since the last start. */
+const canStartNew = (messages) => messages.length > 0 && messages.at(-1).role !== "divider" && !app.state.coordBusy;
+
 const message = (m) =>
   h(
     `.msg.${m.role}`,
@@ -59,7 +66,7 @@ const message = (m) =>
     m.task_id && h("button.link", { onclick: () => go("#/tasks/" + m.task_id) }, `Open task ${m.task_id}`),
   );
 
-function composer(coord, areas) {
+function composer(coord, areas, messages) {
   const w = target ? wsOf(target) : null;
   const choose = (id) => {
     target = id;
@@ -84,7 +91,7 @@ function composer(coord, areas) {
     const t = await api("/tasks", {
       prompt: text,
       workspace: w.id,
-      project: project || undefined,
+      project: project ? Number(project) : undefined,
       account: account || undefined,
     });
     clear();
@@ -105,8 +112,6 @@ function composer(coord, areas) {
       }
     },
   });
-  const projects = w ? projectsIn(w.id) : [],
-    accounts = w ? accountsIn(w.id) : [];
   return h(
     ".composer" + (w ? ".aimed" : ""),
     { color: w?.color },
@@ -120,29 +125,34 @@ function composer(coord, areas) {
     h(
       ".composer-foot",
       {},
-      projects.length > 1 &&
-        select([["", "Choose a project"], ...projects.map((p) => [String(p.id), p.name])], project, {
-          "aria-label": "Project",
-          onchange: (e) => (project = e.target.value),
-        }),
-      accounts.length > 1 &&
-        select([["", "Default account"], ...accounts.map((a) => [a.id, a.name])], account, {
-          "aria-label": "Account",
-          onchange: (e) => (account = e.target.value),
-        }),
-      h(
-        "p.mute.grow",
-        {},
-        !w
-          ? "Your message goes to the coordinator account."
-          : accounts.length
-            ? `Goes straight to ${w.name}.`
-            : `${w.name} has no accounts yet.`,
-      ),
+      w ? workspaceOptions(w) : coordinatorOptions(messages),
       h("button.main.square", { "aria-label": "Send", title: "Send (Enter)", onclick: send }, icon("send")),
     ),
   );
 }
+
+function workspaceOptions(w) {
+  const projects = projectsIn(w.id);
+  const accounts = accountsIn(w.id);
+  return [
+    projects.length > 1 &&
+      select([["", "Choose a project"], ...projects.map((p) => [String(p.id), p.name])], project, {
+        "aria-label": "Project",
+        onchange: (e) => (project = e.target.value),
+      }),
+    accounts.length > 1 &&
+      select([["", "Default account"], ...accounts.map((a) => [a.id, a.name])], account, {
+        "aria-label": "Account",
+        onchange: (e) => (account = e.target.value),
+      }),
+    h("p.mute.grow", {}, accounts.length ? `Goes straight to ${w.name}.` : `${w.name} has no accounts yet.`),
+  ];
+}
+
+const coordinatorOptions = (messages) => [
+  h("p.mute.grow", {}, "Your message goes to the coordinator account."),
+  canStartNew(messages) && h("button.quiet", { onclick: newConversation }, "New conversation"),
+];
 
 function rail() {
   const open = app.state.open,

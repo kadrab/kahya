@@ -1,4 +1,4 @@
-import { extractReport, reportVerdict } from "./prompts.js";
+import { extractReport, formatReport, reportVerdict } from "./prompts.js";
 
 const WAKE_INTERVAL_MS = 60_000;
 
@@ -91,7 +91,8 @@ export class TaskRunner {
     else if (this.#stopping && outcome.status !== "done")
       Object.assign(outcome, { status: "failed", error: "Kahya was stopped" });
     const changed = await this.#countChanges(task, outcome);
-    const report = extractReport(outcome.output, outcome.status === "done");
+    const structured = outcome.structuredReport && formatReport(outcome.structuredReport);
+    const report = structured || extractReport(outcome.output, outcome.status === "done");
     const verdict = outcome.check?.status === "failed" ? "check_failed" : reportVerdict(report);
     this.#tasks.finishTurn(turn, { ...outcome, report, verdict, changed });
 

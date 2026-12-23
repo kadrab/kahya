@@ -161,11 +161,19 @@ export const newProject = (w) =>
     "Add folder",
   );
 
-/** Commands Kahya runs itself in each copy of a project. */
-export const editProject = (project) =>
+/** The project's name, the commands Kahya runs itself in each copy, and what a copy contains. */
+export function editProject(project) {
+  const history = input({ type: "checkbox" });
+  history.checked = !!project.copy_history;
   form(
-    `${project.name} commands`,
+    `${project.name} settings`,
     [
+      [
+        "name",
+        "Project name",
+        input({ value: project.name, required: true }),
+        "Coordinators use it to pick a project.",
+      ],
       [
         "setup_command",
         "Prepare the copy",
@@ -178,9 +186,16 @@ export const editProject = (project) =>
         input({ value: project.check_command, placeholder: "npm test" }),
         "Runs after the agent when files changed. You see the result next to its report. Files it leaves behind count as changes unless git ignores them.",
       ],
+      [
+        "copy_history",
+        "Include the git history in copies",
+        history,
+        "Turn off if old commits hold secrets. Applies to new tasks in a git repository.",
+      ],
     ],
     (v) => api("/projects/" + project.id, v, "PATCH"),
   );
+}
 
 export function newAccount(area) {
   const isCoordinator = area.id === COORD;
@@ -205,11 +220,19 @@ export function newAccount(area) {
     async (values) => {
       const local = localUrl.closest("label").hidden ? "" : values.local_url;
       const { id } = await api("/accounts", { ...values, local_url: local, workspace_id: area.id });
-      await api(`/accounts/${id}/start`, {});
-      return { id, local };
+      // The account exists from here on; a failed start must not lead to adding it a second time.
+      const problem = await api(`/accounts/${id}/start`, {}).then(
+        () => null,
+        (error) => error.message,
+      );
+      return { id, local, problem };
     },
     "Add and sign in",
-    ({ id, local }) => (local ? editAccount(accOf(id)) : terminal(accOf(id), "login")),
+    ({ id, local, problem }) => {
+      if (problem) toast(`The account was added, but its container did not start: ${problem}`);
+      else if (local) editAccount(accOf(id));
+      else terminal(accOf(id), "login");
+    },
   );
   onchange();
   if (!isCoordinator)

@@ -2,6 +2,7 @@ import { isLimitError, permanentLimit } from "../engines/limits.js";
 
 const TAIL_LINES = 30;
 const MAX_EVENT_LENGTH = 20_000;
+const SHOWN = new Set(["text", "tool", "error", "log"]); // the steps the user sees
 
 /**
  * @typedef {object} RunOutcome
@@ -9,6 +10,7 @@ const MAX_EVENT_LENGTH = 20_000;
  * @property {string} output   Everything the agent wrote.
  * @property {string} final    The final reply reported by the CLI.
  * @property {string} error
+ * @property {object|null} structuredReport   Present when the CLI supports a report schema.
  * @property {number} tokensIn
  * @property {number} tokensOut
  */
@@ -52,6 +54,7 @@ class OutputCollector {
   #session = "";
   #final = "";
   #error = "";
+  #report = null;
   #tail = [];
   #tokens = { in: 0, out: 0 };
   #onSession;
@@ -68,32 +71,29 @@ class OutputCollector {
   }
 
   add(event) {
-    switch (event.kind) {
-      case "session":
-        if (event.text !== this.#session) this.#onSession((this.#session = event.text));
-        return;
-      case "usage":
-        this.#tokens.in += event.in;
-        this.#tokens.out += event.out;
-        return;
-      case "final":
-        this.#final = event.text;
-        return;
-      case "limit":
-        this.limited = true;
-        return;
-      case "text":
-        this.#text += (this.#text && !event.continues ? "\n\n" : "") + event.text;
-        break;
-      case "error":
-        this.#error = event.text;
-        break;
-      case "log":
-        this.#tail = [...this.#tail, event.text].slice(-TAIL_LINES);
-        break;
-    }
-    this.#onEvent({ kind: event.kind, text: event.text.slice(0, MAX_EVENT_LENGTH) });
+    this.#handlers[event.kind](event);
+    if (SHOWN.has(event.kind)) this.#onEvent({ kind: event.kind, text: event.text.slice(0, MAX_EVENT_LENGTH) });
   }
+
+  #handlers = {
+    session: ({ text }) => {
+      if (text !== this.#session) this.#onSession((this.#session = text));
+    },
+    usage: (event) => {
+      this.#tokens.in += event.in;
+      this.#tokens.out += event.out;
+    },
+    text: ({ text, continues }) => (this.#text += (this.#text && !continues ? "\n\n" : "") + text),
+    final: ({ text }) => (this.#final = text),
+    report: ({ report }) => (this.#report = report),
+    limit: () => (this.limited = true),
+    error: ({ text }) => (this.#error = text),
+    completed: () => {
+      if (!this.limited) this.#error = "";
+    },
+    log: ({ text }) => (this.#tail = [...this.#tail, text].slice(-TAIL_LINES)),
+    tool: () => {},
+  };
 
   outcome({ code, timedOut }, minutes) {
     const text = this.#text.trimEnd();
@@ -101,7 +101,7 @@ class OutputCollector {
     const error = this.#failure({ code, timedOut, minutes, empty: !output });
     const status = !error ? "done" : this.limited || isLimitError(error) ? "limit" : "failed";
     return {
-      ...{ status, output, error, final: this.#final || text },
+      ...{ status, output, error, final: this.#final || text, structuredReport: this.#report },
       ...{ tokensIn: this.#tokens.in, tokensOut: this.#tokens.out },
     };
   }

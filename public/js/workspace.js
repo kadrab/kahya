@@ -69,7 +69,7 @@ function folder(project) {
       h("span.mute", {}, project.path),
       commands && h("span.mute", {}, `Runs ${commands}`),
     ),
-    h("button", { onclick: () => editProject(project) }, "Commands"),
+    h("button", { onclick: () => editProject(project) }, "Settings"),
     h(
       "button.quiet.square",
       { "aria-label": `Remove ${project.name}`, title: "Remove folder from workspace", onclick: remove },

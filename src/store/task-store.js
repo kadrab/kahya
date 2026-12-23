@@ -36,13 +36,25 @@ export class TaskStore {
     );
   }
 
-  create({ workspaceId, account, projectId, title, reason, source, clientId, skills, prompt }) {
+  create({ workspaceId, account, projectId, title, reason, source, clientId, skills, prompt, reviews = null }) {
     return this.#db.transaction(() => {
       const now = Date.now();
       const { lastInsertRowid } = this.#db.run(
-        `INSERT INTO tasks(workspace_id,account_id,project_id,title,reason,source,client_id,skills,status,created_at,updated_at)
-         VALUES(?,?,?,?,?,?,?,?,'queued',?,?)`,
-        ...[workspaceId, account.id, projectId, title, reason, source, clientId, JSON.stringify(skills), now, now],
+        `INSERT INTO tasks(workspace_id,account_id,project_id,title,reason,source,client_id,skills,reviews_task_id,status,created_at,updated_at)
+         VALUES(?,?,?,?,?,?,?,?,?,'queued',?,?)`,
+        ...[
+          workspaceId,
+          account.id,
+          projectId,
+          title,
+          reason,
+          source,
+          clientId,
+          JSON.stringify(skills),
+          reviews,
+          now,
+          now,
+        ],
       );
       const id = Number(lastInsertRowid);
       this.#addTurn(id, account, prompt, now);
@@ -71,6 +83,14 @@ export class TaskStore {
     this.#db.run("UPDATE tasks SET applied_at=? WHERE id=?", Date.now(), id);
   }
 
+  markUndone(id) {
+    this.#db.run("UPDATE tasks SET applied_at=NULL WHERE id=?", id);
+  }
+
+  reviewsOf(id) {
+    return this.#db.all("SELECT id, account_id, status FROM tasks WHERE reviews_task_id=? ORDER BY id", id);
+  }
+
   markClosed(id) {
     this.#db.run("UPDATE tasks SET closed_at=? WHERE id=?", Date.now(), id);
   }
@@ -96,14 +116,20 @@ export class TaskStore {
     });
   }
 
-  finishTurn(turn, { status, output = "", report = "", error = "", tokensIn = 0, tokensOut = 0, changed = 0 }) {
+  finishTurn(turn, result) {
+    const { status, output = "", report = "", error = "", tokensIn = 0, tokensOut = 0, changed = 0 } = result;
+    const { check = { status: "", output: "" }, verdict = "" } = result;
     this.#db.transaction(() => {
       const now = Date.now();
       this.#db.run(
-        "UPDATE turns SET status=?, output=?, report=?, error=?, tokens_in=?, tokens_out=?, ended_at=? WHERE id=?",
-        ...[status, output, report, error, tokensIn, tokensOut, now, turn.id],
+        `UPDATE turns SET status=?, output=?, report=?, error=?, tokens_in=?, tokens_out=?,
+           check_status=?, check_output=?, ended_at=? WHERE id=?`,
+        ...[status, output, report, error, tokensIn, tokensOut, check.status, check.output, now, turn.id],
       );
-      this.#db.run("UPDATE tasks SET status=?, changed=?, updated_at=? WHERE id=?", status, changed, now, turn.task_id);
+      this.#db.run(
+        "UPDATE tasks SET status=?, changed=?, verdict=?, updated_at=? WHERE id=?",
+        ...[status, changed, verdict, now, turn.task_id],
+      );
     });
   }
 

@@ -1,5 +1,6 @@
-import { $, h, app, icon, workspaces, accountsIn, wsOf, coordinator, COORD } from "./lib.js";
+import { $, h, app, icon, workspaces, accountsIn, wsOf, coordinator, pending, COORD } from "./lib.js";
 import { newWorkspace } from "./dialogs.js";
+import { notificationsOn, showWaiting, toggleNotifications } from "./notifications.js";
 
 const LINKS = [
   { page: "chat", label: "Chat", icon: "chat" },
@@ -10,13 +11,16 @@ const LINKS = [
 const STATES = { run: "running", ok: "ready", off: "sign in" };
 
 export function drawNav(route) {
+  const waiting = waitingCount();
+  showWaiting(waiting);
   const addArea = { "aria-label": "New workspace", title: "New workspace", onclick: newWorkspace };
   $("#nav").replaceChildren(
     h("a.brand", { href: "#/chat" }, icon("key"), "Kahya"),
     h(
       ".nav-group",
       {},
-      LINKS.map((link) => pageLink(link, route)),
+      LINKS.map((link) => pageLink(link, route, waiting)),
+      notificationButton(),
     ),
     h(
       ".nav-group.areas",
@@ -30,14 +34,30 @@ export function drawNav(route) {
   );
 }
 
-function pageLink({ page, label, icon: name }, route) {
-  const waiting = page === "tasks" ? app.state.open.filter((task) => task.status === "done").length : 0;
+const waitingCount = () => app.state.open.filter(pending).length;
+
+function notificationButton() {
+  const on = notificationsOn();
+  const onclick = async () => {
+    await toggleNotifications();
+    app.render();
+  };
+  return h(
+    "button.nav-link",
+    { onclick, "aria-pressed": String(on) },
+    icon("bell"),
+    h("span.grow", {}, "Notify me"),
+    on && h("span.mute", {}, "on"),
+  );
+}
+
+function pageLink({ page, label, icon: name }, route, waiting) {
   return h(
     "a.nav-link",
     { href: `#/${page}`, "aria-current": route.page === page && "page" },
     icon(name),
     h("span.grow", {}, label),
-    waiting > 0 && h("span.count", { title: "Tasks that need approval" }, waiting),
+    page === "tasks" && waiting > 0 && h("span.count", { title: "Tasks that need approval" }, waiting),
   );
 }
 

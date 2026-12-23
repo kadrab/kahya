@@ -1,13 +1,13 @@
-import { execFile } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { UserError } from "../errors.js";
-import { git, gitText } from "./git.js";
+import { git, splitNul } from "./git.js";
+import { copyProject, hasCommits, projectIdentity, withoutInheritedIgnores } from "./project-source.js";
 
-const SKIPPED = new Set([".git", "node_modules", ".venv", "venv", ".DS_Store", ".env"]);
 const BASE_FILE = "kahya-base";
 const APPLIED_FILE = "kahya-applied";
+const APPLIED_PATCH = "kahya-applied.patch";
 const DIFF = ["diff", "--no-ext-diff", "--no-textconv", "--no-renames"];
 
 /**
@@ -34,19 +34,33 @@ export class ProjectCopy {
     this.#project = project;
   }
 
-  /** Creates the copy unless a finished one exists. One that was cut off halfway is made again. */
-  async prepare() {
+  /**
+   * Creates the copy unless a finished one exists. One that was cut off halfway is made again.
+   * With `reviewed`, it holds the changes of that copy as uncommitted work. What `setUp` leaves behind
+   * belongs to the starting state; if it fails, the copy counts as unfinished.
+   *
+   * @param {{ reviewed?: ProjectCopy|null, setUp?: (() => Promise<void>)|null }} [options]
+   */
+  async prepare({ reviewed = null, setUp = null } = {}) {
     if (!this.#project) return void fs.mkdirSync(this.#work, { recursive: true });
     if (fs.existsSync(this.#stateFile(BASE_FILE))) return;
     for (const folder of [this.#work, this.#gitDir]) {
       fs.rmSync(folder, { recursive: true, force: true });
       fs.mkdirSync(path.dirname(folder), { recursive: true });
     }
-    await this.#copyProject();
-    await this.#commitStart(await projectIdentity(this.#project));
+    if (reviewed) await reviewed.#exportTo(this.#work, this);
+    else {
+      await copyProject(this.#project, this.#work);
+      await this.#commitStart();
+    }
     await git(["init", "--quiet", "--bare", this.#gitDir]);
+    let base = await this.#snapshot();
+    if (setUp) {
+      await setUp();
+      base = await this.#snapshot(base);
+    }
     // Written last: its presence means that the copy is complete.
-    fs.writeFileSync(this.#stateFile(BASE_FILE), await this.#snapshot());
+    fs.writeFileSync(this.#stateFile(BASE_FILE), base);
   }
 
   /** @returns {Promise<Changes>} */
@@ -67,13 +81,31 @@ export class ProjectCopy {
     if (!patch.length) throw new UserError("There are no changes to apply");
     if (tree !== reviewedTree)
       throw new UserError("The changes are different from the ones you reviewed. Review them again.", 409);
-    const options = {
+    await this.#patchProject(patch);
+    fs.writeFileSync(this.#stateFile(APPLIED_PATCH), patch);
+    fs.writeFileSync(this.#stateFile(APPLIED_FILE), tree);
+    return files;
+  }
+
+  /** Takes the last applied changes out of the project again. They stay in the copy. */
+  async undo() {
+    const file = this.#stateFile(APPLIED_PATCH);
+    if (!fs.existsSync(file))
+      throw new UserError("These changes were applied by an older version and cannot be undone");
+    await this.#patchProject(fs.readFileSync(file), ["--reverse"]);
+    for (const name of [APPLIED_PATCH, APPLIED_FILE]) fs.rmSync(this.#stateFile(name), { force: true });
+  }
+
+  /** All or nothing: the whole patch is checked before the first file is written. */
+  async #patchProject(patch, options = []) {
+    const context = {
       cwd: this.#project,
       input: patch,
       env: { GIT_CEILING_DIRECTORIES: path.dirname(this.#project) },
     };
+    const command = ["apply", "--whitespace=nowarn", ...options];
     try {
-      await git(["apply", "--check", "--whitespace=nowarn", "-"], options);
+      await git([...command, "--check", "-"], context);
     } catch (error) {
       throw new UserError(
         "The project has changed in the meantime and the patch does not apply cleanly. No file was touched.\n" +
@@ -81,9 +113,7 @@ export class ProjectCopy {
         409,
       );
     }
-    await git(["apply", "--whitespace=nowarn", "-"], options);
-    fs.writeFileSync(this.#stateFile(APPLIED_FILE), tree);
-    return files;
+    await git([...command, "-"], context);
   }
 
   /** Before a follow-up: applied changes become the new base, so the next patch holds only new ones. */
@@ -92,42 +122,37 @@ export class ProjectCopy {
     if (fs.existsSync(applied)) fs.renameSync(applied, this.#stateFile(BASE_FILE));
   }
 
-  async #copyProject() {
-    const repository = await enclosingRepository(this.#project);
-    if (repository === this.#project && (await hasCommits(repository))) return this.#cloneRepository();
-    if (repository) await this.#copyFiles(await listFiles(this.#project, ["--cached", "--others"]));
-    else
-      await copyTree(
-        this.#project,
-        this.#work,
-        (source) => source === this.#project || !SKIPPED.has(path.basename(source)),
-      );
-    await git(["init", "--quiet"], { cwd: this.#work });
+  /** Rebuilds this copy in another folder: the base as a commit, the current state as uncommitted work. */
+  async #exportTo(folder, target) {
+    const base = this.#baseTree();
+    const tree = await this.#snapshot(base);
+    fs.mkdirSync(folder, { recursive: true });
+    await this.#checkout(base, folder);
+    await git(["init", "--quiet"], { cwd: folder });
+    await target.#commitStart(["--force"]); // the base may hold files that .gitignore matches
+    for (const name of fs.readdirSync(folder))
+      if (name !== ".git") fs.rmSync(path.join(folder, name), { recursive: true });
+    await this.#checkout(tree, folder);
+    await git(["add", "--intent-to-add", "--force", "."], { cwd: folder }); // new files show up in `git diff`
   }
 
-  async #cloneRepository() {
-    const project = { cwd: this.#project };
-    await git(["clone", "--quiet", "--no-hardlinks", "--", this.#project, this.#work]);
-    const uncommitted = await git(["diff", "HEAD", "--binary", "--no-ext-diff", "--no-textconv"], project);
-    if (uncommitted.length) await git(["apply", "--whitespace=nowarn", "-"], { cwd: this.#work, input: uncommitted });
-    await this.#copyFiles(await listFiles(this.#project, ["--others"]));
-    await git(["remote", "remove", "origin"], { cwd: this.#work });
-  }
-
-  async #copyFiles(files) {
-    fs.mkdirSync(this.#work, { recursive: true });
-    for (const file of files) {
-      const source = path.join(this.#project, file);
-      const stat = fs.lstatSync(source, { throwIfNoEntry: false });
-      if (stat && !stat.isDirectory()) await copyTree(source, path.join(this.#work, file));
+  async #checkout(tree, folder) {
+    const index = this.#stateFile(`index-${crypto.randomUUID()}`);
+    const options = { env: { GIT_INDEX_FILE: index } };
+    try {
+      await this.#trusted(["read-tree", tree], options);
+      await this.#trusted(["checkout-index", "--all", "--force", `--prefix=${folder}/`], options);
+    } finally {
+      fs.rmSync(index, { force: true });
     }
   }
 
-  async #commitStart({ name, email }) {
+  async #commitStart(addOptions = []) {
+    const { name, email } = await projectIdentity(this.#project);
     const options = { cwd: this.#work };
     await git(["config", "user.name", name], options);
     await git(["config", "user.email", email], options);
-    await git(["add", "-A"], options);
+    await git(["add", "-A", ...addOptions], options);
     const dirty = (await git(["status", "--porcelain"], options)).length > 0;
     if (dirty || !(await hasCommits(this.#work)))
       await git(["commit", "--quiet", "--allow-empty", "--no-verify", "-m", "Starting point"], options);
@@ -148,7 +173,9 @@ export class ProjectCopy {
         await this.#trusted(["read-tree", "--reset", base], options);
         await this.#trusted(["add", "--update"], options);
       } else await this.#trusted(["read-tree", "--empty"], options);
-      const added = base ? await this.#withoutInheritedIgnores(await this.#newFiles(options)) : await this.#allFiles();
+      const added = base
+        ? await withoutInheritedIgnores(this.#project, await this.#newFiles(options))
+        : await this.#allFiles();
       const input = added.join("\0");
       await this.#trusted(["update-index", "-z", "--add", "--remove", "--stdin"], { ...options, input });
       const tree = (await this.#trusted(["write-tree"], options)).toString().trim();
@@ -178,14 +205,6 @@ export class ProjectCopy {
     return files;
   }
 
-  /** The copy of a subfolder lacks the .gitignore files above it, so the original repository is asked. */
-  async #withoutInheritedIgnores(files) {
-    const repository = files.length > 0 && (await enclosingRepository(this.#project));
-    if (!repository) return files;
-    const ignored = await ignoredFromOutside(repository, this.#project, files);
-    return files.filter((file) => !ignored.has(file));
-  }
-
   #baseTree() {
     return fs.readFileSync(this.#stateFile(BASE_FILE), "utf8");
   }
@@ -201,11 +220,6 @@ export class ProjectCopy {
   }
 }
 
-const copyTree = (from, to, filter) =>
-  fs.promises.cp(from, to, { recursive: true, verbatimSymlinks: true, ...(filter && { filter }) });
-
-const splitNul = (buffer) => buffer.toString().split("\0").filter(Boolean);
-
 const parseNumstat = (text) =>
   text
     .split("\0")
@@ -214,66 +228,3 @@ const parseNumstat = (text) =>
       const [add, del, ...file] = line.split("\t");
       return { file: file.join("\t"), add: Number(add) || 0, del: Number(del) || 0 };
     });
-
-/** Files git knows about in this folder, without ignored ones. An .env file only counts when git tracks it. */
-async function listFiles(folder, kinds) {
-  const list = async (kind) => splitNul(await git(["ls-files", kind, "--exclude-standard", "-z"], { cwd: folder }));
-  const lists = await Promise.all(
-    kinds.map(async (kind) =>
-      kind === "--others" ? (await list(kind)).filter((file) => path.basename(file) !== ".env") : list(kind),
-    ),
-  );
-  return lists.flat();
-}
-
-/** The root of the repository this folder belongs to, or null. A folder ignored by the repository does not belong. */
-async function enclosingRepository(folder) {
-  try {
-    const root = fs.realpathSync(await gitText(["rev-parse", "--show-toplevel"], { cwd: folder }));
-    const real = fs.realpathSync(folder);
-    if (root === real) return folder;
-    return (await ignoreMatches(root, [path.relative(root, real)])).length ? null : root;
-  } catch {
-    return null;
-  }
-}
-
-async function hasCommits(repository) {
-  return git(["rev-parse", "--verify", "HEAD"], { cwd: repository }).then(
-    () => true,
-    () => false,
-  );
-}
-
-/** Which of these files are ignored by a rule that lives outside the project folder? */
-async function ignoredFromOutside(repository, project, files) {
-  const root = fs.realpathSync(repository);
-  const prefix = path.relative(root, fs.realpathSync(project));
-  const matches = await ignoreMatches(
-    root,
-    files.map((file) => path.join(prefix, file)),
-  );
-  const isInside = (source) => !path.relative(prefix, source).startsWith("..") && !source.startsWith(".git/");
-  return new Set(matches.filter(({ source }) => !isInside(source)).map(({ file }) => path.relative(prefix, file)));
-}
-
-/** Asks git which rule ignores each path. Paths and rule sources are relative to the repository root. */
-async function ignoreMatches(root, files) {
-  const args = ["check-ignore", "--no-index", "--verbose", "-z", "--stdin"];
-  const fields = splitFields(await git(args, { cwd: root, input: files.join("\0"), okCodes: [0, 1] }));
-  const matches = [];
-  for (let i = 0; i + 3 < fields.length; i += 4)
-    matches.push({ source: fields[i], pattern: fields[i + 2], file: fields[i + 3] });
-  return matches.filter(({ pattern }) => !pattern.startsWith("!"));
-}
-const splitFields = (buffer) => buffer.toString().split("\0");
-
-/** The project's own git identity; the user's real git settings must be read here. */
-async function projectIdentity(project) {
-  const read = (key) =>
-    new Promise((resolve) =>
-      execFile("git", ["config", key], { cwd: project }, (error, out) => resolve(error ? "" : out.trim())),
-    );
-  const [name, email] = await Promise.all([read("user.name"), read("user.email")]);
-  return { name: name || "AI", email: email || "ai@localhost" };
-}

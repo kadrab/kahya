@@ -31,6 +31,7 @@ const ICONS = {
   folder: "M3 6h6l2 2h10v11H3z",
   close: "M6 6l12 12M18 6L6 18",
   send: "M12 19V5M6 11l6-6l6 6",
+  bell: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4",
   more: "M5 12h.01M12 12h.01M19 12h.01",
 };
 export function icon(name) {
@@ -92,15 +93,19 @@ export const go = (hash) => {
   else location.hash = hash;
 };
 
+export const pausedUntil = (account) => (account.paused_until > Date.now() ? account.paused_until : null);
 export const time = (t) =>
   new Date(t).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 export const num = (n) => Intl.NumberFormat("en", { notation: "compact" }).format(n);
 
+const VERDICTS = { check_failed: "Check failed", partial: "Partly done", not_completed: "Not completed" };
 const LIVE = ["queued", "running"];
-const pending = (t) => !LIVE.includes(t.status) && t.changed > 0 && !t.applied_at && !t.closed_at;
+export const pending = (t) => !LIVE.includes(t.status) && t.changed > 0 && !t.applied_at && !t.closed_at;
 export function status(t) {
-  if (pending(t)) return ["Needs approval", "wait"];
+  const verdict = VERDICTS[t.verdict];
+  if (pending(t)) return [verdict ? `Needs approval, ${verdict.toLowerCase()}` : "Needs approval", "wait"];
   if (t.applied_at) return ["Applied", "ok"];
+  if (t.status === "done" && verdict) return [verdict, "bad"];
   return {
     queued: ["Queued", "idle"],
     running: ["Running", "run"],

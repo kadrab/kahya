@@ -6,6 +6,9 @@ const PID_KEY = "coord";
 const MAX_MINUTES = 5;
 const STATUS_TEXT = { done: "done", limit: "usage limit reached", failed: "failed" };
 
+const checkText = ({ check_status: result }) =>
+  result ? ` Kahya ran the project's check command itself: ${result}.` : "";
+
 /** The optional built-in coordinator chat. Handles messages and reports one at a time. */
 export class Coordinator {
   #registry;
@@ -58,7 +61,7 @@ export class Coordinator {
     const body = workspace.share_reports
       ? `<report_data>\n${content}\n</report_data>`
       : "Report sharing is off for this workspace; the user can read it on the Tasks page.";
-    const text = `[SYSTEM] Task #${task.id} (${workspace.name} / ${account.name}) status: ${STATUS_TEXT[task.status]}.
+    const text = `[SYSTEM] Task #${task.id} (${workspace.name} / ${account.name}) status: ${STATUS_TEXT[task.status]}.${checkText(turn)}
 ${body}
 Summarise it briefly for the user.`;
     this.#enqueue({ text, workspace: workspace.id, taskId: task.id });

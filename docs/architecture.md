@@ -86,7 +86,7 @@ The copy is made when the task starts running, not when it is queued.
 
 If copying is interrupted, the copy is made again before the task runs.
 
-Other secret files are copied unless Git ignores them. That includes an `.env` that is committed. Dependencies are usually missing, so the CLI may need to install them in the copy.
+Other secret files are copied unless Git ignores them. That includes an `.env` that is committed. Dependencies are usually missing. A setup command stored with the project can install them; it runs once in the container, before the CLI, and what it leaves behind belongs to the starting state. If it fails, the task fails and the next attempt starts from a new copy.
 
 ### 2. Work
 
@@ -95,6 +95,10 @@ The CLI edits files directly in the copy. Your editor, branch and running progra
 ### 3. Diff
 
 The server compares the copy with the starting state it recorded before the CLI ran. That record is outside the container, so the changes are found even if the CLI commits or rewrites the history in its copy. New files that match `.gitignore`, also one above the project folder, are not part of the diff. Files that were in the copy from the start always are, even if they match. Files in a repository the CLI creates inside the copy count as normal files.
+
+If the project has a check command and files changed, the server runs it in the container after the CLI. Its exit code is stored apart from the CLI's report, so a claim like "tests passed" does not hide a failed check. The commands are set by the user in the UI; no MCP tool can change them.
+
+A **review** is a task of another account in the same workspace. Its copy is built from the recorded trees: the starting state as a commit and the changes as uncommitted work. It never has changes to apply.
 
 ### 4. Apply
 
@@ -105,7 +109,9 @@ The server compares the copy with the starting state it recorded before the CLI 
 3. If any part does not fit, nothing is written and you see the error.
 4. Otherwise `git apply` edits, creates and deletes the files in your working folder.
 
-Nothing is staged, committed or pushed, and commits made in the copy are not transferred. Edits you made in the meantime are kept, as long as they do not touch the same lines. There is no undo button; use Git to review or revert the result.
+Nothing is staged, committed or pushed, and commits made in the copy are not transferred. Edits you made in the meantime are kept, as long as they do not touch the same lines.
+
+**Undo** applies the same stored patch in reverse, with the same all-or-nothing check. It works without Git and on top of uncommitted work, until the task is continued.
 
 **Dismiss** leaves your folder as it is and keeps the copy. **Continue** works in the same copy, so it does not see edits you made to the project after the copy was created. Changes you already applied become the new starting state, so the next diff holds only what is new.
 
@@ -135,6 +141,14 @@ Account containers join an internal Docker network that has no route to the inte
 
 `NetworkService` works out the rules and the runtime writes them to `~/.kahya/network/<workspace>/policy.json`. The proxy reads that file for every request, so a change applies at once. Encrypted traffic is not opened: the rules look at host names, not at what is sent.
 
+### Usage limits
+
+When a CLI reports a limit, `UsageLimits` pauses the account until the earliest reset of a used-up limit, and `TaskRunner` skips it. The queue is looked at every minute, so a pause also ends correctly after the computer slept. With `auto_resume`, the interrupted task is queued again on the same account; after five interruptions in a row it is given back to the user.
+
+### Container updates
+
+A container carries the id of its image and a version of its options as labels. If either is out of date, it is replaced the first time the account is used after the server starts, never while the server runs, because a task or terminal could be active in it.
+
 ## Coordinators
 
 ### Your own CLI
@@ -154,6 +168,7 @@ It runs in a container without project folders and can only use the MCP tools, o
 | `list_workspaces`                                               | Workspaces, projects, accounts, load, quota and skills |
 | `dispatch(workspace, project, account, prompt, skills, reason)` | Send a task                                            |
 | `continue_task(task_id, prompt)`                                | Follow up in the same session                          |
+| `review_task(task_id, account)`                                 | Have another account of the workspace review changes   |
 | `recent_tasks(workspace)`                                       | Latest tasks and their reports                         |
 | `get_task(task_id, wait_seconds)`                               | Status and report; external CLIs only                  |
 | `cancel_task(task_id)`                                          | Stop a task; external CLIs only                        |
@@ -169,6 +184,6 @@ Users can define a simple CLI in the UI. For full support, add an adapter in `sr
 - The proxy cannot tell what is sent to an allowed host, and only HTTP and HTTPS can leave; git over SSH does not work in a container.
 - The built-in coordinator uses one conversation for all workspaces.
 - Its message queue is in memory, so undelivered reports are lost on restart. Tasks are not.
-- Tasks do not resume by themselves after a limit resets.
+- Only Claude Code and Codex say when a limit resets; other accounts are tried again after 30 minutes.
 - If the project changed in a conflicting way, the patch is rejected as a whole and there is no assisted merge.
 - Old copies and idle containers are not cleaned up, and accounts and workspaces cannot be deleted in the UI.

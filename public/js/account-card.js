@@ -1,4 +1,4 @@
-import { h, api, app, act, menu, time, num, COORD } from "./lib.js";
+import { h, api, app, act, menu, time, num, pausedUntil, COORD } from "./lib.js";
 import { editAccount, terminal, checkAccount } from "./dialogs.js";
 import { showAccount } from "./tasks.js";
 
@@ -33,6 +33,7 @@ function describe(account, area) {
 function stateBadge(account) {
   const badge = (kind, text) => h(`span.status.${kind}`, {}, text);
   if (account.busy) return badge("run", "Running");
+  if (pausedUntil(account)) return badge("wait", `Limit reached, tasks wait until ${time(pausedUntil(account))}`);
   if (account.auth?.ok) return badge("ok", account.auth.detail || "Signed in");
   if (account.local_url) return badge("ok", "Local model, no login needed");
   return account.auth ? badge("bad", "Not signed in") : badge("idle", "Login not checked");
@@ -49,7 +50,12 @@ function menuItems(account, isCoordinator) {
     await api(`/accounts/${account.id}/${running ? "stop" : "start"}`, {});
     await app.refresh();
   });
+  const resume = act(async () => {
+    await api(`/accounts/${account.id}/resume`, {});
+    await app.refresh();
+  });
   return [
+    pausedUntil(account) && ["Stop waiting for the limit", resume],
     ["Model and settings", act(() => editAccount(account))],
     ["Refresh login and quota", act(() => checkAccount(account.id))],
     !isCoordinator && !isReady(account) && ["Prompts and output", () => showAccount(account.id)],

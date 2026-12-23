@@ -43,4 +43,14 @@ export const migrations = [
   ALTER TABLE workspaces ADD COLUMN network TEXT NOT NULL DEFAULT 'limited';
   ALTER TABLE workspaces ADD COLUMN allowed_hosts TEXT NOT NULL DEFAULT '';
   `,
+  `
+  ALTER TABLE projects ADD COLUMN setup_command TEXT NOT NULL DEFAULT '';
+  ALTER TABLE projects ADD COLUMN check_command TEXT NOT NULL DEFAULT '';
+  ALTER TABLE accounts ADD COLUMN auto_resume INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE accounts ADD COLUMN paused_until INTEGER;
+  ALTER TABLE tasks ADD COLUMN verdict TEXT NOT NULL DEFAULT '';
+  ALTER TABLE tasks ADD COLUMN reviews_task_id INTEGER REFERENCES tasks(id);
+  ALTER TABLE turns ADD COLUMN check_status TEXT NOT NULL DEFAULT '';
+  ALTER TABLE turns ADD COLUMN check_output TEXT NOT NULL DEFAULT '';
+  `,
 ];

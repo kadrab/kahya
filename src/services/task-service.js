@@ -3,8 +3,11 @@ import { UserError } from "../errors.js";
 import { ProjectCopy } from "../runtime/project-copy.js";
 import { isLive } from "../store/task-store.js";
 import { userCaller } from "./callers.js";
+import { resumePrompt, reviewPrompt } from "./prompts.js";
 
 const TITLE_LENGTH = 120;
+const MAX_AUTOMATIC_RESUMES = 5;
+const REVIEW_SKILL = "code-review";
 
 /** Rules for opening, continuing and closing tasks. Workspace boundaries are enforced here. */
 export class TaskService {
@@ -61,6 +64,42 @@ export class TaskService {
     return this.#queued(id, caller);
   }
 
+  /** A second account of the same workspace looks at changes that are waiting for approval. */
+  review(id, { account: wanted } = {}, caller = userCaller) {
+    const task = this.get(id, caller);
+    caller.authorizeStart(task.workspace_id);
+    requireSettled(task);
+    if (!task.changed || task.applied_at) throw new UserError("There are no changes waiting for approval");
+    const workspace = this.#registry.requireWorkspace(task.workspace_id);
+    const other = this.#registry.accounts(workspace.id).find((account) => account.id !== task.account_id);
+    if (!wanted && !other) throw new UserError(`${workspace.name} has no second account for a review`);
+    const account = this.#chooseAccount(workspace, wanted || other.id);
+    if (account.id === task.account_id)
+      throw new UserError("Choose an account other than the one that made the changes");
+    const reviewId = this.#tasks.create({
+      ...{ workspaceId: workspace.id, account, projectId: task.project_id, reviews: id },
+      ...{ title: `Review: ${task.title}`.slice(0, TITLE_LENGTH), reason: `Review of task ${id}` },
+      ...{ source: caller.source, clientId: caller.clientId },
+      skills: this.#chooseSkills(workspace, "", [REVIEW_SKILL]),
+      prompt: reviewPrompt(this.#tasks.turns(id)),
+    });
+    return this.#queued(reviewId, caller);
+  }
+
+  /** Queues the rest of a task that hit a limit, on the same account. False when it was tried too often. */
+  resumeAfterLimit(task) {
+    const turns = this.#tasks.turns(task.id);
+    const finished = turns.findLastIndex((turn) => turn.status !== "limit");
+    const interrupted = turns.slice(finished + 1);
+    if (interrupted.length > MAX_AUTOMATIC_RESUMES) return false;
+    const account = this.#registry.account(task.account_id);
+    const { source, client_id: clientId } = task;
+    const [{ prompt }] = interrupted;
+    this.#tasks.requeue(task.id, { account, prompt: resumePrompt(prompt), source, clientId });
+    this.#changed(task.id);
+    return true;
+  }
+
   copyOf(task) {
     const folder = `task-${task.id}`;
     const account = this.#registry.account(task.account_id);
@@ -81,11 +120,22 @@ export class TaskService {
     const task = this.get(id);
     requireSettled(task);
     if (task.applied_at) throw new UserError("These changes have already been applied");
+    if (task.reviews_task_id) throw new UserError("A review has no changes to apply");
     if (!task.project_id) throw new UserError("This task is not linked to a project");
     const files = await this.copyOf(task).apply(tree);
     this.#tasks.markApplied(id);
     this.#changed(id);
     return { files: files.length };
+  }
+
+  /** Takes applied changes out of the project; they wait for approval again. */
+  async undo(id) {
+    const task = this.get(id);
+    requireSettled(task);
+    if (!task.applied_at) throw new UserError("These changes are not applied");
+    await this.copyOf(task).undo();
+    this.#tasks.markUndone(id);
+    this.#changed(id);
   }
 
   /** Leaves the approval list without applying the changes; the copy and diff stay. */

@@ -105,10 +105,16 @@ export class Registry {
     const next = { ...this.account(id), ...changes };
     const localUrl = checkLocalUrl(this.#engines.get(next.engine), next.local_url);
     this.#db.run(
-      "UPDATE accounts SET name=?, model=?, good_at=?, local_url=? WHERE id=?",
-      ...[next.name, next.model, next.good_at, localUrl, id],
+      "UPDATE accounts SET name=?, model=?, good_at=?, local_url=?, auto_resume=? WHERE id=?",
+      ...[next.name, next.model, next.good_at, localUrl, next.auto_resume ? 1 : 0, id],
     );
     this.#bus.emit("account-updated", id);
+    this.#changed("accounts");
+  }
+
+  /** Until then the account starts no tasks; null ends the pause. */
+  setPause(id, until) {
+    this.#db.run("UPDATE accounts SET paused_until=? WHERE id=?", until, id);
     this.#changed("accounts");
   }
 
@@ -128,7 +134,7 @@ export class Registry {
     return this.#db.get("SELECT * FROM projects WHERE id=?", id);
   }
 
-  addProject({ workspace_id: workspaceId, path: folder, name }) {
+  addProject({ workspace_id: workspaceId, path: folder, name, setup_command = "", check_command = "" }) {
     this.requireWorkspace(workspaceId);
     const real = resolveProjectFolder(folder);
     const clash = this.projects().find((project) => foldersOverlap(real, project.path));
@@ -137,11 +143,22 @@ export class Registry {
         `This folder overlaps "${clash.name}" in the workspace "${this.workspace(clash.workspace_id).name}"`,
       );
     const { lastInsertRowid } = this.#db.run(
-      "INSERT INTO projects(workspace_id,name,path) VALUES(?,?,?)",
-      ...[workspaceId, name || path.basename(real), real],
+      "INSERT INTO projects(workspace_id,name,path,setup_command,check_command) VALUES(?,?,?,?,?)",
+      ...[workspaceId, name || path.basename(real), real, setup_command.trim(), check_command.trim()],
     );
     this.#changed("projects");
     return { id: Number(lastInsertRowid) };
+  }
+
+  updateProject(id, changes) {
+    const project = this.project(id);
+    if (!project) throw new UserError("Project not found", 404);
+    const { setup_command, check_command } = { ...project, ...changes };
+    this.#db.run(
+      "UPDATE projects SET setup_command=?, check_command=? WHERE id=?",
+      ...[setup_command.trim(), check_command.trim(), id],
+    );
+    this.#changed("projects");
   }
 
   removeProject(id) {

@@ -16,6 +16,7 @@ import {
   projectsIn,
   wsOf,
   accOf,
+  pending,
 } from "./lib.js";
 import { welcome } from "./welcome.js";
 
@@ -145,8 +146,8 @@ function composer(coord, areas) {
 
 function rail() {
   const open = app.state.open,
-    live = open.filter((t) => t.status !== "done"),
-    wait = open.filter((t) => t.status === "done");
+    live = open.filter((t) => !pending(t)),
+    wait = open.filter(pending);
   const group = (title, list, empty) =>
     h("section", {}, h("h2", {}, title), list.length ? list.map(card) : h("p.mute", {}, empty));
   return h(
@@ -162,5 +163,5 @@ const card = (t) =>
     { color: wsOf(t.workspace_id).color, onclick: () => go("#/tasks/" + t.id) },
     h("strong", {}, t.title),
     h("span.mute", {}, `${wsOf(t.workspace_id).name}, ${accOf(t.account_id).name}`),
-    t.status === "done" ? h("span.mute", {}, `${t.changed} ${t.changed === 1 ? "file" : "files"} changed`) : badge(t),
+    pending(t) ? h("span.mute", {}, `${t.changed} ${t.changed === 1 ? "file" : "files"} changed`) : badge(t),
   );

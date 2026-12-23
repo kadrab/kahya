@@ -44,6 +44,7 @@ export class DockerRuntime {
   #config;
   #gateway;
   #starting = new Map();
+  #checked = new Set();
 
   constructor(config) {
     this.#config = config;
@@ -146,12 +147,14 @@ export class DockerRuntime {
       const network = await this.#gateway.ensure(account.workspace_id);
       const container = this.#container(account);
       const existing = await container.inspect().catch(ignoreStatus(404));
-      if (existing?.Config.Labels["kahya.version"] === CONTAINER_VERSION) {
+      const imageId = await this.#imageId();
+      if (existing && this.#isCurrent(account, existing.Config.Labels, imageId)) {
+        this.#checked.add(account.id);
         if (!existing.State.Running) await container.start();
         return container;
       }
       if (existing) await container.remove({ force: true });
-      return await this.#create(account, network);
+      return await this.#create(account, network, imageId);
     } catch (error) {
       if (error.statusCode === 404 && /image/i.test(error.message))
         throw new UserError("The agent image is missing. Run: npm run image", 503);
@@ -159,14 +162,33 @@ export class DockerRuntime {
     }
   }
 
-  async #create(account, network) {
+  /**
+   * A container of an older image or version is replaced, but only at its first use after the server
+   * starts: later, a task or a terminal may be running in it.
+   */
+  #isCurrent(account, labels, imageId) {
+    if (this.#checked.has(account.id)) return true;
+    return labels["kahya.version"] === CONTAINER_VERSION && (!imageId || labels["kahya.image"] === imageId);
+  }
+
+  async #imageId() {
+    const image = await this.#docker.getImage(this.#config.image).inspect().catch(ignoreStatus(404));
+    return image?.Id;
+  }
+
+  async #create(account, network, imageId) {
     const { prefix, image } = this.#config;
     const workDir = this.#config.accountWorkDir(account);
     fs.mkdirSync(workDir, { recursive: true });
     const container = await this.#docker.createContainer({
       name: `${prefix}-${account.id}`,
       Image: image,
-      Labels: { kahya: prefix, "kahya.workspace": account.workspace_id, "kahya.version": CONTAINER_VERSION },
+      Labels: {
+        kahya: prefix,
+        "kahya.workspace": account.workspace_id,
+        "kahya.version": CONTAINER_VERSION,
+        "kahya.image": imageId ?? "",
+      },
       Env: ENVIRONMENT,
       HostConfig: {
         ...LIMITS,
@@ -178,6 +200,7 @@ export class DockerRuntime {
       },
     });
     await container.start();
+    this.#checked.add(account.id);
     return container;
   }
 }

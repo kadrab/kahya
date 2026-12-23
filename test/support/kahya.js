@@ -39,14 +39,15 @@ export const fakeEngine = {
   coordinator: { run: ({ prompt }) => ["fake", "coordinate", prompt] },
 };
 
-/** Same methods as `DockerRuntime`. `script` decides how a CLI call behaves. */
+/** Same methods as `DockerRuntime`. `script` plays the CLI (text or `{ error }`) and `shell` the commands of a project. */
 class FakeRuntime {
   calls = [];
   killed = [];
 
-  constructor(config, script) {
+  constructor(config, script, shell) {
     this.config = config;
     this.script = script;
+    this.shell = shell;
   }
 
   policies = {};
@@ -68,12 +69,24 @@ class FakeRuntime {
   async kill(account, pidKey) {
     this.killed.push(pidKey);
   }
-  async run(account, argv, { cwd = "/work", onLine } = {}) {
+  async run(account, argv, { cwd = "/work", pidKey, onLine, onErrorLine } = {}) {
+    if (argv[0] === "bash" && pidKey) {
+      const result = await this.shell({
+        command: argv[2],
+        folder: cwd.replace("/work", this.config.accountWorkDir(account)),
+      });
+      onLine?.(result.out);
+      return result;
+    }
     if (argv[0] !== "fake") return { code: 0, out: "", err: "" };
     const [, command, prompt, session] = argv;
     const folder = cwd.replace("/work", this.config.accountWorkDir(account));
     this.calls.push({ account: account.id, command, prompt, session });
     const text = await this.script({ account, command, prompt, folder });
+    if (text.error) {
+      onErrorLine(text.error);
+      return { code: 1, out: "", err: "" };
+    }
     const events = [
       { type: "system", session_id: `session-${account.id}` },
       { type: "result", result: text, usage: { input_tokens: 10, output_tokens: 2 } },
@@ -92,11 +105,14 @@ const freePort = () =>
   });
 
 /** Running services with two workspaces, each with one project and one account. */
-export async function createKahya({ script = async () => `Done.\n${REPORT}` } = {}) {
+export async function createKahya({
+  script = async () => `Done.\n${REPORT}`,
+  shell = async () => ({ code: 0, out: "" }),
+} = {}) {
   const home = tempDir();
   process.env.HOME = home; // project folders must be inside the home folder
   const config = loadConfig({ KAHYA_HOME: path.join(home, "data"), KAHYA_PORT: String(await freePort()) });
-  const runtime = new FakeRuntime(config, script);
+  const runtime = new FakeRuntime(config, script, shell);
   const services = createServices({ config, runtime, builtin: [...builtinEngines, fakeEngine] });
   const { registry } = services;
   const folders = {};

@@ -27,6 +27,10 @@ function registryRoutes(app, { registry, engines, skills, bus, ...services }) {
     done(({ params, body }) => registry.updateWorkspace(params.id, body)),
   );
   app.post("/api/projects", async ({ body }) => registry.addProject(body));
+  app.patch(
+    "/api/projects/:id",
+    done(({ params, body }) => registry.updateProject(params.id, body)),
+  );
   app.delete(
     "/api/projects/:id",
     done(({ params }) => registry.removeProject(params.id)),
@@ -50,7 +54,7 @@ function networkRoutes(app, { network }) {
   );
 }
 
-function accountRoutes(app, { registry, accounts, runtime, runner, bus }) {
+function accountRoutes(app, { registry, accounts, limits, runtime, runner, bus }) {
   const changed = () => bus.emit("change", { what: "accounts" });
   app.post("/api/accounts", async ({ body }) => registry.addAccount(body));
   app.patch(
@@ -72,6 +76,10 @@ function accountRoutes(app, { registry, accounts, runtime, runner, bus }) {
       changed();
     }),
   );
+  app.post(
+    "/api/accounts/:id/resume",
+    done(({ params }) => limits.resume(params.id)),
+  );
   app.post("/api/accounts/:id/auth", async ({ params }) => accounts.checkAuth(params.id));
   app.post("/api/accounts/:id/quota", async ({ params }) => accounts.refreshQuota(params.id));
   app.get("/api/accounts/:id/models", async ({ params }) => accounts.models(params.id));
@@ -82,6 +90,7 @@ function taskRoutes(app, { tasks, taskService, runner }) {
   app.post("/api/tasks", async ({ body }) => taskService.dispatch(body));
   app.get("/api/tasks/:id", async ({ params }) => ({
     ...taskService.get(params.id),
+    reviews: tasks.reviewsOf(params.id),
     turns: tasks.turns(params.id).map((turn) => ({ ...turn, events: tasks.events(turn.id) })),
   }));
   app.get("/api/tasks/:id/diff", async ({ params }) => diffView(await taskService.diff(params.id)));
@@ -91,6 +100,11 @@ function taskRoutes(app, { tasks, taskService, runner }) {
     done(({ params }) => runner.cancel(params.id)),
   );
   app.post("/api/tasks/:id/apply", async ({ params, body }) => taskService.apply(params.id, body.tree));
+  app.post(
+    "/api/tasks/:id/undo",
+    done(({ params }) => taskService.undo(params.id)),
+  );
+  app.post("/api/tasks/:id/review", async ({ params, body }) => taskService.review(params.id, body));
   app.post(
     "/api/tasks/:id/close",
     done(({ params }) => taskService.dismiss(params.id)),

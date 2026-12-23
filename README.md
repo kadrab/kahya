@@ -14,7 +14,8 @@ _Kahya_ is the Turkish word for a steward: someone who hands out the work and as
 - **Drive it from your own CLI.** Connect Claude Code, Codex, OpenCode, Kimi or Grok over MCP and delegate from your terminal, or use the web UI.
 - **Your subscriptions.** You sign in through each CLI's own login screen. Kahya never asks for an API key and never reads the credentials.
 - **Limited network.** Containers only reach their AI provider, package registries and hosts you allow.
-- **Safe changes.** Agents work on a copy. You review the diff and apply it yourself; nothing is committed for you.
+- **Safe changes.** Agents work on a copy. You review the diff, apply it yourself and can undo it; nothing is committed for you.
+- **Independent checks.** Kahya can run your test command after the agent, and a second account can review the changes.
 - **Full history.** Every prompt, output, report, token count and diff is kept on your computer.
 - **Skills.** Reusable instructions, shared or limited to one workspace, installed only for the task that needs them.
 
@@ -51,6 +52,23 @@ The Chat page walks you through it:
 ### 2. Send a task
 
 Pick a workspace under the message box, describe the task and press Enter. When it is done, open the task, read the report and the diff, then choose **Apply to project** or **Dismiss**. **Continue** sends a follow-up to the same account in the same session.
+
+- **Undo** takes applied changes out of your project again, unless the same lines were edited since. It is available until you continue the task.
+- **Review with** lets another account of the same workspace look at changes that wait for approval. It works on its own copy and cannot change them.
+- **Notify me** in the menu shows a browser notification when a task ends while the page is in the background.
+
+### Commands for a project
+
+Choose **Commands** next to a folder to have Kahya run commands in the copy, inside the account's container:
+
+- **Prepare the copy**, for example `npm ci`: once, before the agent starts.
+- **Check the changes**, for example `npm test`: after the agent, when files changed. The result is shown next to the agent's own report. Files it leaves behind count as changes unless git ignores them.
+
+Each may take up to 15 minutes. A task itself may run for 60 minutes.
+
+### When a usage limit is reached
+
+The account pauses until the limit resets, and the tasks behind it wait. If the CLI does not say when that is, Kahya tries again after 30 minutes. Turn on **Continue by itself after a usage limit** in the account settings to have the interrupted task go on as well, up to five times in a row. Work never moves to another account.
 
 ![Task with report and diff](docs/screenshots/task.jpg)
 
@@ -137,6 +155,16 @@ flowchart LR
 ## Project status
 
 Early version, developed on macOS with Docker Desktop. The whole flow is covered by automated tests and was tried in Docker with OpenCode and a scripted model. The MCP connection was checked with all five CLIs, and each of them reaches its login screen through the network proxy. Runs with signed-in Claude, Codex, Grok and Kimi accounts, including the quota display, have not been verified yet; they may need hosts that are not on the built-in list. Linux and Windows are untested; on Linux, containers may not reach the MCP server or a local model on `127.0.0.1`.
+
+## Updating
+
+After changing the code or `image/Dockerfile`, for example to get newer CLIs, rebuild the image and restart Kahya:
+
+```bash
+make image
+```
+
+Each account gets a new container from that image the next time it is used. Logins and project copies are kept. The CLI versions are pinned in the Dockerfile; check that a new version still supports signing in with a subscription in non-interactive mode.
 
 ## Configuration
 

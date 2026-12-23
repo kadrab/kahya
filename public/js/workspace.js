@@ -1,5 +1,5 @@
 import { h, api, app, act, icon, wsOf, accountsIn, projectsIn } from "./lib.js";
-import { editNetwork, editWorkspace, newProject, newAccount } from "./dialogs.js";
+import { editNetwork, editProject, editWorkspace, newProject, newAccount } from "./dialogs.js";
 import { accountCard } from "./account-card.js";
 
 export function workspacePage(id) {
@@ -57,11 +57,19 @@ function folder(project) {
     await api("/projects/" + project.id, undefined, "DELETE");
     await app.refresh();
   });
+  const commands = [project.setup_command, project.check_command].filter(Boolean).join(", then ");
   return h(
     "li",
     {},
     icon("folder"),
-    h(".grow", {}, h("strong", {}, project.name), h("span.mute", {}, project.path)),
+    h(
+      ".grow",
+      {},
+      h("strong", {}, project.name),
+      h("span.mute", {}, project.path),
+      commands && h("span.mute", {}, `Runs ${commands}`),
+    ),
+    h("button", { onclick: () => editProject(project) }, "Commands"),
     h(
       "button.quiet.square",
       { "aria-label": `Remove ${project.name}`, title: "Remove folder from workspace", onclick: remove },

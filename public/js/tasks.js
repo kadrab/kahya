@@ -17,6 +17,7 @@ import {
   accountsIn,
   wsOf,
   accOf,
+  pausedUntil,
 } from "./lib.js";
 
 let filter = "";
@@ -85,7 +86,7 @@ async function detail(id) {
   ]);
   const account = accOf(task.account_id);
   const live = ["queued", "running"].includes(task.status);
-  const hasChanges = diff.files.length > 0;
+  const hasChanges = diff.files.length > 0 && !task.reviews_task_id;
   return h(
     "section.detail",
     { color: wsOf(task.workspace_id).color, "data-scroll": "detail-" + id },
@@ -94,6 +95,7 @@ async function detail(id) {
     diff.error && h("p.bad", {}, diff.error),
     hasChanges && changes(id, diff.files),
     hasChanges && !live && !task.applied_at && approval(task, diff),
+    task.applied_at && !live && applied(task),
     !live && followUp(id, account),
   );
 }
@@ -120,6 +122,12 @@ function detailHead(task, live) {
       fact("Project", project?.name || "None"),
       fact("Sent by", sender(task)),
       task.skills.length > 0 && fact("Skills", task.skills.join(", ")),
+      task.reviews_task_id && fact("Reviews", taskLink(task.reviews_task_id)),
+      task.reviews.length > 0 &&
+        fact(
+          "Reviewed in",
+          task.reviews.map((review) => taskLink(review.id)),
+        ),
       task.reason && fact("Why this account", task.reason),
     ),
   );
@@ -147,9 +155,47 @@ function approval(task, { tree, files: { length: count } }) {
     ".approve",
     {},
     h("p", {}, h("strong", {}, `${count} ${count === 1 ? "file" : "files"} changed.`), note),
+    reviewButton(task),
     !task.closed_at && h("button", { onclick: dismiss }, "Dismiss"),
     h("button.main", { onclick: apply }, "Apply to project"),
   );
+}
+
+function applied(task) {
+  const undo = act(async () => {
+    await api(`/tasks/${task.id}/undo`, {});
+    toast("The changes were taken out of the project. They are kept here.");
+  });
+  return h(
+    ".approve",
+    {},
+    h("p", {}, h("strong", {}, "Applied to the project."), " Undo works as long as the same lines have not changed."),
+    h("button", { onclick: undo }, "Undo"),
+  );
+}
+
+const taskLink = (id) => h("button.link", { onclick: () => go("#/tasks/" + id) }, `Task ${id}`);
+
+/** Another account of the workspace looks at the changes; with several, the user picks one. */
+function reviewButton(task) {
+  const others = accountsIn(task.workspace_id).filter((account) => account.id !== task.account_id);
+  if (!others.length) return null;
+  const start = (account) =>
+    act(async () => {
+      const review = await api(`/tasks/${task.id}/review`, { account: account.id });
+      toast(`${account.name} reviews the changes in task ${review.id}.`);
+      await app.refresh();
+    });
+  if (others.length === 1) return h("button", { onclick: start(others[0]) }, `Review with ${others[0].name}`);
+  const choose = (event) => {
+    const account = others.find(({ id }) => id === event.target.value);
+    event.target.value = "";
+    return start(account)();
+  };
+  return select([["", "Review with…"], ...others.map(({ id, name }) => [id, name])], "", {
+    "aria-label": "Review with another account",
+    onchange: choose,
+  });
 }
 
 function followUp(id, account) {
@@ -183,6 +229,7 @@ function turn(r, a) {
       h("p.mute", {}, `${a.name}, ${facts}`),
       r.error && h("pre.bad", {}, r.error),
       r.report && report(r.report),
+      r.check_status && check(r),
       r.events.length > 0 &&
         fold(
           "out-" + r.id,
@@ -191,10 +238,25 @@ function turn(r, a) {
           r.status === "running",
         ),
       r.status === "running" && !r.events.length && h("pre", { "data-turn": r.id }),
-      r.status === "queued" && h("p.mute", {}, "Starts when the account finishes its current task."),
+      r.status === "queued" && h("p.mute", {}, queueNote(a)),
     ),
   );
 }
+const queueNote = (account) =>
+  pausedUntil(account)
+    ? `The account reached its usage limit. Starts about ${time(pausedUntil(account))}.`
+    : "Starts when the account finishes its current task.";
+
+/** Run by Kahya itself, so it does not depend on what the agent says. */
+const check = ({ id, check_status: result, check_output: output }) =>
+  h(
+    ".check",
+    {},
+    h(`span.status.${result === "passed" ? "ok" : "bad"}`, {}, `Check ${result}, run by Kahya`),
+    output &&
+      fold("check-" + id, "Check output", h("pre", { "data-scroll": "check-" + id }, output), result === "failed"),
+  );
+
 export const eventLine = (e) =>
   h("span." + ({ tool: "tool", error: "bad", log: "mute" }[e.kind] || "text"), {}, e.text + "\n");
 

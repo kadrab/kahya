@@ -50,6 +50,7 @@ test("an external CLI delegates, waits and gets the report; approval stays with 
     "get_task",
     "list_workspaces",
     "recent_tasks",
+    "review_task",
   ]);
   const workspaces = await call("list_workspaces");
   assert.deepEqual(

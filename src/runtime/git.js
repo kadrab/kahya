@@ -40,3 +40,4 @@ export function git(args, { cwd, input, env, okCodes = [0] } = {}) {
 }
 
 export const gitText = async (args, options) => (await git(args, options)).toString().trim();
+export const splitNul = (buffer) => buffer.toString().split("\0").filter(Boolean);

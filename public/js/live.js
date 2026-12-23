@@ -1,4 +1,5 @@
 import { $ } from "./lib.js";
+import { notifyFinished } from "./notifications.js";
 import { eventLine } from "./tasks.js";
 
 const RECONNECT_MS = 2000;
@@ -9,6 +10,7 @@ export function connectLive(onChange) {
   socket.onmessage = ({ data }) => {
     const message = JSON.parse(data);
     if (message.t === "event") appendOutput(message);
+    else if (message.t === "finished") notifyFinished(message);
     else onChange();
   };
   socket.onclose = () =>

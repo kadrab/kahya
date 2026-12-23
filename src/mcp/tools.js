@@ -38,6 +38,16 @@ export function delegationTools({ tasks, taskService, registry, overview }, call
       run: ({ task_id, prompt }) => summarize(taskService.continue(task_id, prompt, caller), registry),
     },
     {
+      name: "review_task",
+      description:
+        "Has another account of the same workspace review changes that wait for approval. Use it when the user asks for a review.",
+      input: {
+        task_id: z.number().int(),
+        account: z.string().optional().describe("Account id; another account of the workspace when empty"),
+      },
+      run: ({ task_id, account }) => summarize(taskService.review(task_id, { account }, caller), registry),
+    },
+    {
       name: "recent_tasks",
       description: "Returns the latest tasks of a workspace with their reports.",
       input: { workspace: z.string().describe("Workspace id") },
@@ -84,10 +94,10 @@ const sharesReports = (task, registry) => !!registry.workspace(task.workspace_id
 function describeTask(task, { tasks, registry }) {
   const summary = summarize(task, registry);
   if (isLive(task)) return summary;
+  const turn = tasks.lastTurn(task.id);
   const approval = task.applied_at ? "applied" : task.closed_at ? "dismissed" : task.changed ? "waiting" : "none";
-  const result = { ...summary, changed_files: task.changed, approval };
+  const result = { ...summary, changed_files: task.changed, approval, check: turn.check_status || undefined };
   if (!sharesReports(task, registry))
     return { ...result, note: "Report sharing is off for this workspace; the user can read it in the Kahya UI." };
-  const { report, error } = tasks.lastTurn(task.id);
-  return { ...result, report: report || undefined, error: error || undefined };
+  return { ...result, report: turn.report || undefined, error: turn.error || undefined };
 }

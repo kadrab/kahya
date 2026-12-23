@@ -5,7 +5,9 @@ export function socketRoutes(app, { bus, accounts }) {
   app.get("/ws", { websocket: true }, (socket) => {
     const forward = (type) => (payload) =>
       socket.readyState === 1 && socket.send(JSON.stringify({ t: type, ...payload }));
-    const listeners = { change: forward("change"), event: forward("event") };
+    const finished = ({ task: { id, title, status, verdict, changed, workspace_id: workspace } }) =>
+      forward("finished")({ id, title, status, verdict, changed, workspace });
+    const listeners = { change: forward("change"), event: forward("event"), "task-finished": finished };
     for (const [name, listener] of Object.entries(listeners)) bus.on(name, listener);
     socket.on("close", () => {
       for (const [name, listener] of Object.entries(listeners)) bus.off(name, listener);

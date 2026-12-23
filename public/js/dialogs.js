@@ -161,6 +161,27 @@ export const newProject = (w) =>
     "Add folder",
   );
 
+/** Commands Kahya runs itself in each copy of a project. */
+export const editProject = (project) =>
+  form(
+    `${project.name} commands`,
+    [
+      [
+        "setup_command",
+        "Prepare the copy",
+        input({ value: project.setup_command, placeholder: "npm ci" }),
+        "Runs once before the agent starts. If it fails, the task stops.",
+      ],
+      [
+        "check_command",
+        "Check the changes",
+        input({ value: project.check_command, placeholder: "npm test" }),
+        "Runs after the agent when files changed. You see the result next to its report. Files it leaves behind count as changes unless git ignores them.",
+      ],
+    ],
+    (v) => api("/projects/" + project.id, v, "PATCH"),
+  );
+
 export function newAccount(area) {
   const isCoordinator = area.id === COORD;
   const engines = app.state.engines.filter((engine) => !isCoordinator || engine.canCoordinate);
@@ -226,6 +247,8 @@ export async function editAccount(a) {
   } catch (e) {
     toast("Could not load the model list: " + e.message);
   }
+  const autoResume = input({ type: "checkbox" });
+  autoResume.checked = !!a.auto_resume;
   form(
     a.name,
     [
@@ -240,6 +263,16 @@ export async function editAccount(a) {
       ...(app.state.engines.find((e) => e.id === a.engine)?.supportsLocalModel
         ? [["local_url", "Local model address", input({ value: a.local_url })]]
         : []),
+      ...(a.workspace_id === COORD
+        ? []
+        : [
+            [
+              "auto_resume",
+              "Continue by itself after a usage limit",
+              autoResume,
+              "An interrupted task goes on here when the limit resets. It never moves to another account.",
+            ],
+          ]),
     ],
     (v) => api("/accounts/" + a.id, v, "PATCH"),
   );

@@ -83,6 +83,7 @@ export const opencode = {
   tui: ["opencode"],
   skillsDir: ".config/opencode/skills",
   supportsLocalModel: true,
+  hosts: ["opencode.ai", "*.opencode.ai", "models.dev"],
   run: (input) => run(input),
   parse,
   modelList: { command: ["opencode", "models"], parse: parseModels },

@@ -29,13 +29,13 @@ export function delegationTools({ tasks, taskService, registry, overview }, call
         skills: z.array(z.string()).describe("Names of skills that fit the task; an empty array if none do"),
         reason: z.string().describe("Why this workspace and account were chosen"),
       },
-      run: (input) => summarize(taskService.dispatch(input, caller)),
+      run: (input) => summarize(taskService.dispatch(input, caller), registry),
     },
     {
       name: "continue_task",
       description: "Continues a finished task on the same account with the same context.",
       input: { task_id: z.number().int(), prompt: z.string() },
-      run: ({ task_id, prompt }) => summarize(taskService.continue(task_id, prompt, caller)),
+      run: ({ task_id, prompt }) => summarize(taskService.continue(task_id, prompt, caller), registry),
     },
     {
       name: "recent_tasks",
@@ -64,27 +64,29 @@ export function followUpTools({ tasks, taskService, registry, runner }, caller) 
       run: async ({ task_id }) => {
         taskService.get(task_id, caller);
         await runner.cancel(task_id);
-        return summarize(await taskService.waitUntilSettled(task_id, 5000, caller));
+        return summarize(await taskService.waitUntilSettled(task_id, 5000, caller), registry);
       },
     },
   ];
 }
 
-const summarize = (task) => ({
+/** The title is the first line of the request, so it follows the report sharing setting. */
+const summarize = (task, registry) => ({
   id: task.id,
   workspace: task.workspace_id,
   account: task.account_id,
   status: task.status,
-  title: task.title,
+  ...(sharesReports(task, registry) && { title: task.title }),
   skills: task.skills,
 });
+const sharesReports = (task, registry) => !!registry.workspace(task.workspace_id).share_reports;
 
 function describeTask(task, { tasks, registry }) {
-  const summary = summarize(task);
+  const summary = summarize(task, registry);
   if (isLive(task)) return summary;
   const approval = task.applied_at ? "applied" : task.closed_at ? "dismissed" : task.changed ? "waiting" : "none";
   const result = { ...summary, changed_files: task.changed, approval };
-  if (!registry.workspace(task.workspace_id).share_reports)
+  if (!sharesReports(task, registry))
     return { ...result, note: "Report sharing is off for this workspace; the user can read it in the Kahya UI." };
   const { report, error } = tasks.lastTurn(task.id);
   return { ...result, report: report || undefined, error: error || undefined };

@@ -1,6 +1,6 @@
 import { UserError } from "../errors.js";
 import { CoordinatorTurn } from "./callers.js";
-import { COORDINATOR_PROMPT } from "./prompts.js";
+import { COORDINATOR_PROMPT, asArgument } from "./prompts.js";
 
 const PID_KEY = "coord";
 const MAX_MINUTES = 5;
@@ -45,6 +45,12 @@ export class Coordinator {
     if (this.currentTurn) await this.#cli.stop(this.#registry.coordinatorAccount(), PID_KEY);
   }
 
+  /** Ends the current reply; waiting messages are not started. */
+  async shutdown() {
+    this.#inbox = [];
+    if (this.currentTurn) await this.#cli.stop(this.#registry.coordinatorAccount(), PID_KEY);
+  }
+
   #receiveReport(task, turn) {
     const workspace = this.#registry.workspace(task.workspace_id);
     const account = this.#registry.account(task.account_id);
@@ -85,7 +91,7 @@ Summarise it briefly for the user.`;
     const engine = this.#engines.get(account.engine);
     const sessionKey = `coord-session:${account.id}`;
     await this.#accounts.prepare(account);
-    const input = { prompt, model: account.model, session: this.#settings.get(sessionKey) };
+    const input = { prompt: asArgument(prompt), model: account.model, session: this.#settings.get(sessionKey) };
     return this.#cli.run(account, engine, engine.coordinator.run(input, COORDINATOR_PROMPT), {
       cwd: "/work",
       pidKey: PID_KEY,

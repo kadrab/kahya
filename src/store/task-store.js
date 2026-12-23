@@ -1,7 +1,9 @@
 export const LIVE = ["queued", "running"];
 export const isLive = (task) => LIVE.includes(task.status);
 
-const PENDING_APPROVAL = "status='done' AND changed>0 AND applied_at IS NULL AND closed_at IS NULL";
+// Work that stopped early can have changes too; hiding them would lose them.
+const PENDING_APPROVAL =
+  "status NOT IN ('queued','running') AND changed>0 AND applied_at IS NULL AND closed_at IS NULL";
 const HOUR = 3_600_000;
 
 /** The only access point for task, turn and event records. Contains no business rules. */

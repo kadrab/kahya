@@ -61,6 +61,12 @@ export class Registry {
     this.#changed("workspaces");
   }
 
+  /** Which hosts containers may reach. Also applies to the coordinator's workspace. */
+  setNetwork(id, { mode, hosts }) {
+    this.#db.run("UPDATE workspaces SET network=?, allowed_hosts=? WHERE id=?", mode, hosts, id);
+    this.#changed("workspaces");
+  }
+
   // --- accounts
   accounts(workspaceId = null) {
     return this.#db.all("SELECT * FROM accounts WHERE ?1 IS NULL OR workspace_id=?1 ORDER BY created_at, rowid", {
@@ -166,6 +172,7 @@ export class Registry {
 function checkLocalUrl(engine, url) {
   if (!url) return "";
   if (!engine.supportsLocalModel) throw new UserError(`${engine.name} does not use a local model address`);
-  if (!/^https?:\/\//.test(url)) throw new UserError("A local model address must start with http://");
+  if (!/^https?:\/\//.test(url) || !URL.canParse(url))
+    throw new UserError("A local model address must start with http://");
   return url;
 }

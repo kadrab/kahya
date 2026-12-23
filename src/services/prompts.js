@@ -29,7 +29,7 @@ ${DELEGATION_RULES}
 const REPORT_REQUEST = `
 
 ---
-When you are done, end your reply with a short report in the format below. Keep the labels as they are and write the content in the language of the request. Do not put code or secrets in the report. Write only what you actually did; if you did not run tests, say so.
+When you are done, end your reply with a short report in the format below. Keep the labels as they are and write the content in the language of the request. Do not put code or secrets in the report. Write only what you actually did; if you did not run tests, say so. Network access may be limited: if a host is refused, do not look for a way around it but name the host under Open items.
 <REPORT>
 Status: completed | partial | not completed
 Changes: ...
@@ -38,6 +38,16 @@ Open items: ...
 </REPORT>`;
 
 export const withReportRequest = (prompt) => prompt + REPORT_REQUEST;
+
+/** Some CLIs read an argument that starts with a hyphen as an option, for example a list item. */
+export const asArgument = (prompt) => (prompt.startsWith("-") ? "\n" + prompt : prompt);
+
+/** For a follow-up in a CLI that did not report a session: it does not know what was asked before. */
+export function withEarlierRequests(prompt, earlier) {
+  if (!earlier.length) return prompt;
+  const history = earlier.map((turn) => `Request:\n${turn.prompt}\n\nReport:\n${turn.report || "none"}`);
+  return `Earlier in this task, for context:\n\n${history.join("\n\n")}\n\nNew request:\n${prompt}`;
+}
 
 const FALLBACK_LENGTH = 1500;
 /** Takes the last report block. Without one, the end of a completed reply counts as the report. */

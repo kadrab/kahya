@@ -3,6 +3,7 @@ import test from "node:test";
 import { customEngine, validateCustomSpec } from "../src/engines/custom.js";
 import { builtinEngines } from "../src/engines/index.js";
 import { isLimitError, permanentLimit } from "../src/engines/limits.js";
+import { parseRule } from "../src/runtime/egress/policy.mjs";
 import { extractReport } from "../src/services/prompts.js";
 
 const engine = (id) => builtinEngines.find((e) => e.id === id);
@@ -13,6 +14,7 @@ for (const adapter of builtinEngines) {
     for (const command of [adapter.login, adapter.tui]) assert.ok(command.length);
     assert.ok(adapter.skillsDir);
     assert.ok(adapter.name);
+    assert.ok(adapter.hosts.length && adapter.hosts.every(parseRule), "hosts must be valid network rules");
     const prompt = "two words; rm -rf $(x)";
     const argv = adapter.run({ prompt, model: "m1", session: "s1" });
     assert.ok(argv.includes(prompt), "the prompt must be a single argument");

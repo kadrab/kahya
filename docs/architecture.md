@@ -18,6 +18,9 @@ flowchart TB
     SVC --> RUN[runtime: Docker, git, project copies]
     RUN --> C1[Account container]
     RUN --> C2[Account container]
+    C1 --> PROXY[Proxy container of the workspace]
+    C2 --> PROXY
+    PROXY --> NET[Listed hosts]
 ```
 
 | Folder     | Responsibility                                                                         |
@@ -42,7 +45,7 @@ The server runs directly on your computer and uses Node.js, Fastify, dockerode, 
 6. The report block at the end of the reply is extracted and the diff is counted.
 7. The user applies or dismisses the changes. Applying patches the original folder and does not commit.
 
-A follow-up goes to the same account, the same session and the same copy. When a limit is reached, the task stops with the status "Limit reached"; it is never moved.
+A follow-up goes to the same account, the same session and the same copy. If the CLI reported no session, the earlier requests and reports are sent along. When a limit is reached, the task stops with the status "Limit reached"; it is never moved. Changes left by a task that stopped early still wait for approval. When the server stops, it stops running tasks as well.
 
 ## How local code is changed
 
@@ -78,9 +81,12 @@ The account's work folder is a bind mount, so both sides see the same files and 
 The copy is made when the task starts running, not when it is queued.
 
 - **Git repository:** the server clones it, including its history, then adds your uncommitted changes and untracked files. Files ignored by `.gitignore` and untracked `.env` files are left out. The `origin` remote is removed.
-- **Any other folder, including a subfolder of a repository:** files are copied, except `.git`, `node_modules`, `.venv`, `venv`, `.env` and `.DS_Store`.
+- **Subfolder of a repository:** only the files git lists there are copied, by the same rules and without the history.
+- **Folder without git:** files are copied, except `.git`, `node_modules`, `.venv`, `venv`, `.env` and `.DS_Store`.
 
-Other secret files are copied unless Git ignores them. That includes `.env.local`, and an `.env` that is committed. Dependencies are usually missing, so the CLI may need to install them in the copy.
+If copying is interrupted, the copy is made again before the task runs.
+
+Other secret files are copied unless Git ignores them. That includes an `.env` that is committed. Dependencies are usually missing, so the CLI may need to install them in the copy.
 
 ### 2. Work
 
@@ -88,15 +94,16 @@ The CLI edits files directly in the copy. Your editor, branch and running progra
 
 ### 3. Diff
 
-The server compares the copy with the starting state it recorded before the CLI ran. That record is outside the container, so the changes are found even if the CLI commits or rewrites the history in its copy. New files that match `.gitignore` are not part of the diff.
+The server compares the copy with the starting state it recorded before the CLI ran. That record is outside the container, so the changes are found even if the CLI commits or rewrites the history in its copy. New files that match `.gitignore`, also one above the project folder, are not part of the diff. Files that were in the copy from the start always are, even if they match. Files in a repository the CLI creates inside the copy count as normal files.
 
 ### 4. Apply
 
 **Apply to project** runs on your computer:
 
-1. `git apply --check` tests the whole patch against your folder as it is now.
-2. If any part does not fit, nothing is written and you see the error.
-3. Otherwise `git apply` edits, creates and deletes the files in your working folder.
+1. The server compares the copy with the version you reviewed. If it changed since then, nothing is applied and you review it again.
+2. `git apply --check` tests the whole patch against your folder as it is now.
+3. If any part does not fit, nothing is written and you see the error.
+4. Otherwise `git apply` edits, creates and deletes the files in your working folder.
 
 Nothing is staged, committed or pushed, and commits made in the copy are not transferred. Edits you made in the meantime are kept, as long as they do not touch the same lines. There is no undo button; use Git to review or revert the result.
 
@@ -111,11 +118,22 @@ The code is in `src/runtime/project-copy.js`; the mount is set in `src/runtime/d
 | Login        | One container and one volume per account                                                 |
 | Code         | Only copies for that account are mounted, never the original folder                      |
 | Tasks        | Composite foreign keys tie a task's account and project to its workspace                 |
-| Network      | One Docker network per workspace                                                         |
+| Network      | One closed Docker network per workspace; a proxy is the only way out                     |
 | Git          | The host uses a separate git directory and ignores hooks and settings from the copy      |
 | Coordinators | Every caller goes through the `Caller` contract, which decides what it can see and start |
 
 Containers run without extra capabilities and with memory, CPU and process limits.
+
+### Network access
+
+Account containers join an internal Docker network that has no route to the internet, your computer or other workspaces. The only other member is a proxy container (`src/runtime/egress`). Because there is no route around it, a program that ignores its proxy settings simply gets no connection.
+
+- **Listed hosts.** The hosts of the workspace's own CLIs (`hosts` in the adapter), common package registries, and what the user adds. A rule is `host`, `*.host` or `host:port`; without a port it covers 80 and 443. An unlisted host gets a 403 with an explanation.
+- **Any public host.** Optional per workspace. Private addresses stay closed.
+- **Private addresses.** The proxy resolves the name itself and connects to that address. An address in a private range is refused unless the host is listed by its exact name, so a public name cannot lead into the local network.
+- **Services on this computer.** A local model or, for the built-in coordinator, the MCP server is reached at `http://kahya-proxy:3128/host/<port>/<path>`. Each needs a route for that port and path; accounts cannot reach the Kahya UI or its MCP server.
+
+`NetworkService` works out the rules and the runtime writes them to `~/.kahya/network/<workspace>/policy.json`. The proxy reads that file for every request, so a change applies at once. Encrypted traffic is not opened: the rules look at host names, not at what is sent.
 
 ## Coordinators
 
@@ -148,7 +166,7 @@ Users can define a simple CLI in the UI. For full support, add an adapter in `sr
 
 ## Known gaps
 
-- Containers have open network access, including to services on the host. An egress allow list would close this.
+- The proxy cannot tell what is sent to an allowed host, and only HTTP and HTTPS can leave; git over SSH does not work in a container.
 - The built-in coordinator uses one conversation for all workspaces.
 - Its message queue is in memory, so undelivered reports are lost on restart. Tasks are not.
 - Tasks do not resume by themselves after a limit resets.

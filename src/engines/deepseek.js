@@ -13,6 +13,7 @@ export const deepseek = {
     command: opencode.modelList.command,
     parse: (out) => opencode.modelList.parse(out).filter((model) => /deepseek/i.test(model)),
   },
+  hosts: [...opencode.hosts, "api.deepseek.com"],
   supportsLocalModel: false,
   requiresModel: true, // Without a model, OpenCode may fall back to another provider.
   coordinator: undefined,

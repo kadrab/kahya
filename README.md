@@ -13,6 +13,7 @@ _Kahya_ is the Turkish word for a steward: someone who hands out the work and as
 - **Hard separation.** Accounts never do work for another workspace, not even when a usage limit is reached. The server and the database enforce this, not a prompt.
 - **Drive it from your own CLI.** Connect Claude Code, Codex, OpenCode, Kimi or Grok over MCP and delegate from your terminal, or use the web UI.
 - **Your subscriptions.** You sign in through each CLI's own login screen. Kahya never asks for an API key and never reads the credentials.
+- **Limited network.** Containers only reach their AI provider, package registries and hosts you allow.
 - **Safe changes.** Agents work on a copy. You review the diff and apply it yourself; nothing is committed for you.
 - **Full history.** Every prompt, output, report, token count and diff is kept on your computer.
 - **Skills.** Reusable instructions, shared or limited to one workspace, installed only for the task that needs them.
@@ -35,7 +36,7 @@ npm ci && npm run up
 
 Both install the dependencies, build the agent image if it is missing and start the app. The first build takes several minutes and about 4.3 GB of disk space. Then open the link printed in the terminal; it contains your access token.
 
-Press Ctrl+C to stop the app. `make down` stops the account containers and keeps their logins.
+Press Ctrl+C to stop the app. Running tasks are stopped too; queued ones start next time. `make down` stops the containers and keeps the logins.
 
 ## Using it
 
@@ -52,6 +53,8 @@ The Chat page walks you through it:
 Pick a workspace under the message box, describe the task and press Enter. When it is done, open the task, read the report and the diff, then choose **Apply to project** or **Dismiss**. **Continue** sends a follow-up to the same account in the same session.
 
 ![Task with report and diff](docs/screenshots/task.jpg)
+
+If a task needs a host that is not allowed, for example `github.com` or a private package registry, open the workspace and choose **Change access** under **Network**. It lists the hosts that were refused lately.
 
 ### 3. Drive it from your own CLI (optional)
 
@@ -124,15 +127,16 @@ flowchart LR
 ## Security and limits
 
 - The server only listens on `127.0.0.1` and every request needs a token.
-- Containers of different workspaces are on separate networks. They **can** still reach the internet, your local network and services on your computer.
+- Containers of different workspaces are on separate networks without a direct way out. A proxy lets through only listed hosts. Services on your computer and your local network are closed unless you list them.
+- The proxy checks host names, not content. An agent can still send data to any host on the list, so keep the list short. **Any public host** turns the list off for a workspace.
 - An agent can read the login data in its own container. Do not run repositories you do not trust.
-- Files covered by `.gitignore` are not copied, and neither are `.env` files that git does not track.
-- A coordinator sees what you write and the reports it receives. Turn off report sharing in the workspace settings if that is a problem.
+- In a git repository or a subfolder of one, ignored files and untracked `.env` files are not copied. Without git, everything except `.env`, `node_modules` and virtual environments is copied. Other secret files are copied unless git ignores them.
+- A coordinator sees what you write to it, task titles and reports. If you turn off report sharing in the workspace settings, it only sees the status of tasks there.
 - Use every account within the terms of its provider and its owner. Kahya is not a way around usage limits and does not switch accounts for you.
 
 ## Project status
 
-Early version, developed on macOS with Docker Desktop. The whole flow is covered by automated tests and was tried in Docker with OpenCode and a scripted model. The MCP connection was checked with all five CLIs. Runs with signed-in Claude, Codex, Grok and Kimi accounts, including the quota display, have not been verified yet. Linux and Windows are untested; on Linux, containers may not reach the MCP server or a local model on `127.0.0.1`.
+Early version, developed on macOS with Docker Desktop. The whole flow is covered by automated tests and was tried in Docker with OpenCode and a scripted model. The MCP connection was checked with all five CLIs, and each of them reaches its login screen through the network proxy. Runs with signed-in Claude, Codex, Grok and Kimi accounts, including the quota display, have not been verified yet; they may need hosts that are not on the built-in list. Linux and Windows are untested; on Linux, containers may not reach the MCP server or a local model on `127.0.0.1`.
 
 ## Configuration
 

@@ -92,6 +92,16 @@ test("report content stays private when sharing is off", async (t) => {
   assert.equal(result.status, "done");
   assert.equal(result.report, undefined);
   assert.match(result.note, /sharing is off/);
+  const direct = kahya.taskService.dispatch({ workspace: "workspace-1", prompt: "confidential subject" });
+  await kahya.taskService.waitUntilSettled(direct.id, 5000);
+  const answers = [
+    await call("recent_tasks", { workspace: "workspace-1" }),
+    await call("continue_task", { task_id: direct.id, prompt: "go on" }),
+    await call("get_task", { task_id: direct.id, wait_seconds: 10 }),
+    await call("cancel_task", { task_id: direct.id }),
+  ];
+  assert.doesNotMatch(JSON.stringify(answers), /confidential/);
+  assert.equal(answers[0].length, 2);
 });
 
 test("only a token hash is stored; disconnecting removes the file and the access", async (t) => {

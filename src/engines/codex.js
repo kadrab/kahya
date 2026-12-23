@@ -59,6 +59,7 @@ export const codex = {
   tui: ["codex"],
   skillsDir: ".agents/skills",
   models: [],
+  hosts: ["chatgpt.com", "auth.openai.com", "api.openai.com"],
   run: ({ prompt, model, session }) => [
     ...["codex", "exec", "--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox"],
     ...optional("--model", model),

@@ -158,3 +158,7 @@ dialog .check { display: flex; gap: 10px; align-items: flex-start; } .check inpu
   .chat { padding: 0 14px 14px; } .rail { padding: 12px 14px 0; } .detail, .page { padding-inline: 16px; } .approve, .follow { flex-wrap: wrap; } .approve p { flex-basis: 100%; } .report > div { grid-template-columns: 1fr; gap: 0; } .steps li { flex-wrap: wrap; } .account header { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+.refused { display: grid; gap: 8px; margin-bottom: 16px; }
+.refused ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 180px; overflow: auto; }
+.refused li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.refused code { overflow-wrap: anywhere; }

@@ -1,12 +1,13 @@
 import { UserError } from "../errors.js";
 import { SHARED_SCOPE } from "../services/skill-library.js";
+import { diffView } from "./diff-view.js";
 
-const MAX_PATCH_CHARS = 1_000_000;
 const parseOrNull = (text) => text && JSON.parse(text);
 
 /** JSON endpoints for the UI. No business rules here, only calls to services. */
 export function apiRoutes(app, services) {
   registryRoutes(app, services);
+  networkRoutes(app, services);
   accountRoutes(app, services);
   taskRoutes(app, services);
   chatRoutes(app, services);
@@ -38,6 +39,14 @@ function registryRoutes(app, { registry, engines, skills, bus, ...services }) {
       skills.save(body);
       bus.emit("change", { what: "skills" });
     }),
+  );
+}
+
+function networkRoutes(app, { network }) {
+  app.get("/api/workspaces/:id/network", async ({ params }) => network.describe(params.id));
+  app.patch(
+    "/api/workspaces/:id/network",
+    done(({ params, body }) => network.update(params.id, body)),
   );
 }
 
@@ -75,17 +84,13 @@ function taskRoutes(app, { tasks, taskService, runner }) {
     ...taskService.get(params.id),
     turns: tasks.turns(params.id).map((turn) => ({ ...turn, events: tasks.events(turn.id) })),
   }));
-  app.get("/api/tasks/:id/diff", async ({ params }) => {
-    const { files, patch } = await taskService.diff(params.id);
-    const text = patch.toString("utf8");
-    return { files, patch: text.slice(0, MAX_PATCH_CHARS), truncated: text.length > MAX_PATCH_CHARS };
-  });
+  app.get("/api/tasks/:id/diff", async ({ params }) => diffView(await taskService.diff(params.id)));
   app.post("/api/tasks/:id/continue", async ({ params, body }) => taskService.continue(params.id, body.prompt));
   app.post(
     "/api/tasks/:id/cancel",
     done(({ params }) => runner.cancel(params.id)),
   );
-  app.post("/api/tasks/:id/apply", async ({ params }) => taskService.apply(params.id));
+  app.post("/api/tasks/:id/apply", async ({ params, body }) => taskService.apply(params.id, body.tree));
   app.post(
     "/api/tasks/:id/close",
     done(({ params }) => taskService.dismiss(params.id)),

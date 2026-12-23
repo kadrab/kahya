@@ -1,6 +1,6 @@
 import { h, app, act, api, time, toast, wsOf, coordinator, COORD } from "./lib.js";
 import { accountCard } from "./account-card.js";
-import { newAccount, newClient } from "./dialogs.js";
+import { editNetwork, newAccount, newClient } from "./dialogs.js";
 
 const GUARDS = {
   blocked: "File editing and shell commands are off in this folder; it can only delegate.",
@@ -82,7 +82,9 @@ function coordinatorSection() {
       ".block-head",
       {},
       h("h2", {}, "Built-in coordinator chat"),
-      !account && h("button", { onclick: () => newAccount(area) }, "Add coordinator"),
+      account
+        ? h("button", { onclick: act(() => editNetwork(area)) }, "Network access")
+        : h("button", { onclick: () => newAccount(area) }, "Add coordinator"),
     ),
     h(
       "p.mute",

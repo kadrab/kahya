@@ -1,5 +1,5 @@
 import { h, api, app, act, icon, wsOf, accountsIn, projectsIn } from "./lib.js";
-import { editWorkspace, newProject, newAccount } from "./dialogs.js";
+import { editNetwork, editWorkspace, newProject, newAccount } from "./dialogs.js";
 import { accountCard } from "./account-card.js";
 
 export function workspacePage(id) {
@@ -22,6 +22,12 @@ export function workspacePage(id) {
     ),
     block("Folders", "Add folder", () => newProject(area), folders(projectsIn(id))),
     block("Accounts", "Add account", () => newAccount(area), accountList(accounts, area)),
+    block(
+      "Network",
+      "Change access",
+      act(() => editNetwork(area)),
+      networkSummary(area),
+    ),
   );
 }
 
@@ -37,6 +43,14 @@ const accountList = (accounts, area) =>
   accounts.length
     ? accounts.map((account) => accountCard(account, area))
     : h("p.mute", {}, "Add the first account that will work here.");
+
+function networkSummary({ network, allowed_hosts: hosts }) {
+  const added = hosts.split("\n").filter(Boolean).length;
+  const reachable = ["their own provider", "package registries"];
+  if (added) reachable.push(`${added} added ${added === 1 ? "host" : "hosts"}`);
+  const text = network === "open" ? "any public host" : new Intl.ListFormat("en").format(reachable);
+  return h("p.mute", {}, `Accounts can reach ${text}.`);
+}
 
 function folder(project) {
   const remove = act(async () => {

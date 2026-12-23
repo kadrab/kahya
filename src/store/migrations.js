@@ -39,4 +39,8 @@ export const migrations = [
   CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
   INSERT INTO workspaces(id, name, color, share_reports) VALUES('coordinator', 'Coordinator', '#8a90a6', 0);
   `,
+  `
+  ALTER TABLE workspaces ADD COLUMN network TEXT NOT NULL DEFAULT 'limited';
+  ALTER TABLE workspaces ADD COLUMN allowed_hosts TEXT NOT NULL DEFAULT '';
+  `,
 ];

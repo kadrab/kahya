@@ -20,8 +20,8 @@ const environment = (extra) => ({
   ...extra,
 });
 
-/** Runs git with isolated settings and returns stdout as a Buffer. */
-export function git(args, { cwd, input, env } = {}) {
+/** Runs git with isolated settings and returns stdout as a Buffer. Exit codes outside `okCodes` are errors. */
+export function git(args, { cwd, input, env, okCodes = [0] } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn("git", [...SAFE_OPTIONS, ...args], { cwd, env: environment(env) });
     const chunks = [];
@@ -30,7 +30,7 @@ export function git(args, { cwd, input, env } = {}) {
     child.stderr.on("data", (chunk) => (errors += chunk));
     child.on("error", reject);
     child.on("close", (code) =>
-      code === 0
+      okCodes.includes(code)
         ? resolve(Buffer.concat(chunks))
         : reject(new Error(errors.trim() || `git ${args[0]} exited with ${code}`)),
     );

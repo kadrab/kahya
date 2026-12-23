@@ -40,6 +40,7 @@ export const claude = {
   tui: ["claude"],
   skillsDir: ".claude/skills",
   models: ["fable", "opus", "sonnet", "haiku"],
+  hosts: ["api.anthropic.com", "claude.ai", "claude.com", "platform.claude.com"],
   run,
   parse: parseClaudeStream,
   auth: { command: ["claude", "auth", "status"], parse: parseAuth },

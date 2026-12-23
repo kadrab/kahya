@@ -10,6 +10,8 @@ const appendLine = async ({ folder }) => {
   return `Done.\n${REPORT}`;
 };
 
+const approve = async (kahya, id) => kahya.taskService.apply(id, (await kahya.taskService.diff(id)).tree);
+
 test("a task cannot go to another workspace's account or project", async () => {
   const { taskService, db } = await createKahya();
   const send = (extra) => () => taskService.dispatch({ workspace: "workspace-1", prompt: "x", ...extra });
@@ -36,16 +38,16 @@ test("a task runs in a copy, applies on approval and continues in the same sessi
   assert.equal(fs.readFileSync(file, "utf8"), "one\n");
   assert.match(kahya.tasks.lastTurn(id).report, /^Status: completed/);
 
-  await kahya.taskService.apply(id);
+  await approve(kahya, id);
   assert.equal(fs.readFileSync(file, "utf8"), "one\nagent\n");
   assert.equal(kahya.tasks.open().length, 0);
-  await assert.rejects(kahya.taskService.apply(id), /already/);
+  await assert.rejects(approve(kahya, id), /already/);
 
   kahya.taskService.continue(id, "continue");
   await finished(kahya, id);
   assert.equal(kahya.runtime.calls.at(-1).session, "session-workspace-1-agent");
   assert.equal(kahya.tasks.open().length, 1);
-  await kahya.taskService.apply(id);
+  await approve(kahya, id);
   assert.equal(fs.readFileSync(file, "utf8"), "one\nagent\nagent\n");
 });
 
@@ -56,7 +58,7 @@ test("cancelling a queued follow-up does not ask to approve applied changes agai
   const kahya = await createKahya({ script });
   const { id } = kahya.taskService.dispatch({ workspace: "workspace-1", prompt: "fix it" });
   await finished(kahya, id);
-  await kahya.taskService.apply(id);
+  await approve(kahya, id);
   const blocker = kahya.taskService.dispatch({ workspace: "workspace-1", prompt: "block" });
   kahya.taskService.continue(id, "continue");
   await kahya.runner.cancel(id);
@@ -149,4 +151,75 @@ test("the built-in coordinator gets the report; nothing leaks when sharing is of
   const closed = await eventually(() => kahya.chat.recent()[1]);
   assert.doesNotMatch(closed.text, /Changes:/);
   assert.match(closed.text, /sharing is off/);
+});
+
+test("changes awaiting approval stay listed when a follow-up is stopped", async () => {
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const script = (call) => (call.prompt.includes("again") ? gate.then(() => "ok") : appendLine(call));
+  const kahya = await createKahya({ script });
+  const { id } = kahya.taskService.dispatch({ workspace: "workspace-1", prompt: "fix it" });
+  await finished(kahya, id);
+  kahya.taskService.continue(id, "again");
+  await eventually(() => kahya.runtime.calls.length === 2);
+  await kahya.runner.cancel(id);
+  release();
+  assert.equal((await finished(kahya, id)).status, "cancelled");
+  assert.deepEqual(
+    kahya.tasks.open().map((task) => task.id),
+    [id],
+  );
+});
+
+test("a task whose changes cannot be read does not look finished", async () => {
+  const kahya = await createKahya({
+    script: async () => {
+      fs.rmSync(kahya.config.dirs.git, { recursive: true });
+      fs.mkdirSync(path.join(kahya.config.dirs.git, "task-1"), { recursive: true });
+      fs.writeFileSync(path.join(kahya.config.dirs.git, "task-1", "kahya-base"), "broken");
+      return "ok";
+    },
+  });
+  const { id } = kahya.taskService.dispatch({ workspace: "workspace-1", prompt: "x" });
+  assert.equal((await finished(kahya, id)).status, "failed");
+  assert.match(kahya.tasks.lastTurn(id).error, /Could not read the changes/);
+});
+
+test("a follow-up without a session repeats the earlier request; with one it does not", async () => {
+  const kahya = await createKahya();
+  const { id } = kahya.taskService.dispatch({ workspace: "workspace-1", prompt: "add a refund" });
+  await finished(kahya, id);
+  const followUp = async (prompt) => {
+    kahya.taskService.continue(id, prompt);
+    await finished(kahya, id);
+    return kahya.runtime.calls.at(-1).prompt;
+  };
+  assert.doesNotMatch(await followUp("and test it"), /add a refund/);
+  kahya.tasks.setSession(id, null);
+  assert.match(await followUp("document it"), /add a refund[\s\S]*and test it[\s\S]*New request:\ndocument it/);
+});
+
+test("a request that starts with a hyphen does not look like an option", async () => {
+  const kahya = await createKahya();
+  const { id } = kahya.taskService.dispatch({ workspace: "workspace-1", prompt: "- fix the login" });
+  await finished(kahya, id);
+  assert.match(kahya.runtime.calls[0].prompt, /^\n- fix the login/);
+  assert.equal(kahya.taskService.get(id).title, "- fix the login");
+});
+
+test("stopping the server stops running work and leaves queued work for the next start", async () => {
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const kahya = await createKahya({ script: () => gate.then(() => Promise.reject(new Error("killed"))) });
+  const [running, queued] = ["one", "two"].map(
+    (prompt) => kahya.taskService.dispatch({ workspace: "workspace-1", prompt }).id,
+  );
+  await eventually(() => kahya.runtime.calls.length === 1);
+  const stopped = kahya.stop();
+  await eventually(() => kahya.runtime.killed.length === 1);
+  release();
+  await stopped;
+  assert.equal(kahya.taskService.get(running).status, "failed");
+  assert.match(kahya.tasks.lastTurn(running).error, /Kahya was stopped/);
+  assert.equal(kahya.taskService.get(queued).status, "queued");
 });

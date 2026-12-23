@@ -11,6 +11,7 @@ export const kimi = {
   login: ["kimi", "login"],
   tui: ["kimi"],
   skillsDir: ".agents/skills",
+  hosts: ["*.kimi.com", "*.kimi.ai", "api.moonshot.ai", "api.moonshot.cn"],
   run: ({ prompt, model, session }) => [
     ...["kimi", "-p", prompt, "--output-format", "stream-json"],
     ...optional("--model", model),

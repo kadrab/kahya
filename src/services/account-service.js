@@ -1,4 +1,5 @@
 import { UserError } from "../errors.js";
+import { reachFromContainer } from "../runtime/egress/address.js";
 import { stripAnsi } from "../text.js";
 import { COORDINATOR_WORKSPACE } from "./registry.js";
 import { COORDINATOR_PROMPT } from "./prompts.js";
@@ -11,19 +12,22 @@ export class AccountService {
   #registry;
   #engines;
   #runtime;
+  #network;
   #coordinatorEndpoint;
   #prepared = new Set();
 
-  constructor({ registry, engines, runtime, bus, coordinatorEndpoint }) {
+  constructor({ registry, engines, runtime, network, bus, coordinatorEndpoint }) {
     this.#registry = registry;
     this.#engines = engines;
     this.#runtime = runtime;
+    this.#network = network;
     this.#coordinatorEndpoint = coordinatorEndpoint;
     bus.on("account-updated", (id) => this.#prepared.delete(id));
   }
 
   /** Starts the container, installs the CLI if needed and writes its config files. */
   async prepare(account) {
+    this.#network.sync(account.workspace_id);
     await this.#runtime.ensure(account);
     if (this.#prepared.has(account.id)) return;
     const engine = this.#engines.get(account.engine);
@@ -84,7 +88,7 @@ export class AccountService {
     if (!engine.configure) return [];
     return engine.configure({
       account,
-      localUrl: fromContainer(account.local_url),
+      localUrl: account.local_url && reachFromContainer(account.local_url).url,
       localModels: account.local_url ? await listLocalModels(account.local_url) : [],
       coordinator:
         account.workspace_id === COORDINATOR_WORKSPACE
@@ -95,9 +99,6 @@ export class AccountService {
 }
 
 const cleanOutput = ({ code, out, err }) => ({ code, out: stripAnsi(out), err: stripAnsi(err) });
-
-/** A localhost address of this computer as seen from the container. */
-const fromContainer = (url) => url.replace(/\/\/(localhost|127\.0\.0\.1)(?=[:/]|$)/, "//host.docker.internal");
 
 async function listLocalModels(url) {
   try {

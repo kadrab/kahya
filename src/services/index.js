@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { reachFromContainer } from "../runtime/egress/address.js";
 import { builtinEngines } from "../engines/index.js";
 import { ChatStore } from "../store/chat-store.js";
 import { Database } from "../store/database.js";
@@ -10,6 +11,7 @@ import { ClientService } from "./client-service.js";
 import { CliRunner } from "./cli-runner.js";
 import { Coordinator } from "./coordinator.js";
 import { EngineCatalog } from "./engine-catalog.js";
+import { NetworkService } from "./network-service.js";
 import { Registry } from "./registry.js";
 import { SkillInstaller } from "./skill-installer.js";
 import { SkillLibrary } from "./skill-library.js";
@@ -32,17 +34,19 @@ export function createServices({ config, runtime, builtin = builtinEngines }) {
   const registry = new Registry({ db, engines, bus });
   const skills = new SkillLibrary(config.dirs.skills);
   const cli = new CliRunner(runtime);
+  const mcpUrl = `http://127.0.0.1:${config.port}/mcp`;
+  const network = new NetworkService({ registry, engines, runtime, coordinatorUrl: mcpUrl });
   const accounts = new AccountService({
-    ...{ registry, engines, runtime, bus },
+    ...{ registry, engines, runtime, network, bus },
     coordinatorEndpoint: {
-      url: `http://host.docker.internal:${config.port}/mcp`,
+      url: reachFromContainer(mcpUrl).url,
       token: config.coordinatorToken,
     },
   });
   const clients = new ClientService({
     ...{ db, engines, registry, bus },
     root: config.dirs.clients,
-    url: `http://127.0.0.1:${config.port}/mcp`,
+    url: mcpUrl,
   });
   const skillInstaller = new SkillInstaller({ runtime, library: skills, workDir: config.accountWorkDir });
   const taskService = new TaskService({ tasks, registry, engines, skills, bus, config });
@@ -53,11 +57,13 @@ export function createServices({ config, runtime, builtin = builtinEngines }) {
   const start = async () => {
     skills.seed();
     tasks.failInterrupted("Kahya was restarted");
+    registry.allWorkspaces().forEach((workspace) => network.sync(workspace.id));
     await Promise.all(registry.accounts().map((account) => runtime.reap(account)));
     runner.start();
   };
+  const stop = () => Promise.all([runner.shutdown(), coordinator.shutdown()]);
   return {
-    ...{ config, runtime, bus, db, tasks, chat, engines, registry, skills, accounts, clients },
-    ...{ taskService, runner, coordinator, overview, start },
+    ...{ config, runtime, bus, db, tasks, chat, engines, registry, skills, accounts, clients, network },
+    ...{ taskService, runner, coordinator, overview, start, stop },
   };
 }

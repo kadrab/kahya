@@ -96,6 +96,55 @@ export function editWorkspace(w, accounts) {
   );
 }
 
+/** Which hosts the accounts of a workspace may reach. */
+export async function editNetwork(w) {
+  const network = await api(`/workspaces/${w.id}/network`);
+  const hosts = h("textarea", { rows: 5, placeholder: "api.example.com", value: network.hosts.join("\n") });
+  const allow = (host) => (event) => {
+    hosts.value = [hosts.value.trim(), host].filter(Boolean).join("\n");
+    event.currentTarget.closest("li").remove();
+  };
+  form(
+    `${w.name} network access`,
+    [
+      [
+        "mode",
+        "Accounts can reach",
+        select(
+          [
+            ["limited", "Only listed hosts"],
+            ["open", "Any public host"],
+          ],
+          network.mode,
+        ),
+        "Your computer and local network stay closed in both cases, except for hosts you list.",
+      ],
+      [
+        "hosts",
+        "Also allow",
+        hosts,
+        `One per line, such as github.com, *.example.com or example.com:8443. Always allowed here: ${network.builtIn.join(", ") || "nothing yet"}.`,
+      ],
+    ],
+    (v) => api(`/workspaces/${w.id}/network`, v, "PATCH"),
+  );
+  if (network.blocked.length)
+    $("#dlg .dlg-foot").before(
+      h(
+        "section.refused",
+        {},
+        h("h3", {}, "Refused lately"),
+        h(
+          "ul",
+          {},
+          network.blocked.map(({ host }) =>
+            h("li", {}, h("code", {}, host), h("button", { type: "button", onclick: allow(host) }, "Allow")),
+          ),
+        ),
+      ),
+    );
+}
+
 export const newProject = (w) =>
   form(
     `Add a folder to ${w.name}`,

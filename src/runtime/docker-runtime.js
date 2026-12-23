@@ -4,13 +4,19 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { UserError } from "../errors.js";
+import { PROXY_ENVIRONMENT } from "./egress/address.js";
+import { EgressGateway } from "./egress-gateway.js";
 
 const ENVIRONMENT = [
   "GIT_CONFIG_COUNT=1",
   "GIT_CONFIG_KEY_0=safe.directory",
   "GIT_CONFIG_VALUE_0=*",
   "PATH=/home/node/.local/bin:/usr/local/bin:/usr/bin:/bin",
+  ...PROXY_ENVIRONMENT,
 ];
+// Raise this when the container options change: existing containers are then replaced. Logins and
+// project copies are outside the container and stay.
+const CONTAINER_VERSION = "2";
 const LIMITS = { Memory: 2 * 1024 ** 3, NanoCpus: 2e9, PidsLimit: 1024 };
 const MAX_CAPTURE = 2_000_000;
 const KILL_GRACE_MS = 3000;
@@ -36,10 +42,12 @@ function connect() {
 export class DockerRuntime {
   #docker = connect();
   #config;
+  #gateway;
   #starting = new Map();
 
   constructor(config) {
     this.#config = config;
+    this.#gateway = new EgressGateway(this.#docker, config);
   }
 
   /** Prepares the container. Concurrent calls for one account share a single operation. */
@@ -50,6 +58,15 @@ export class DockerRuntime {
         this.#startOrCreate(account).finally(() => this.#starting.delete(account.id)),
       );
     return this.#starting.get(account.id);
+  }
+
+  setNetworkPolicy(workspaceId, policy) {
+    this.#gateway.setPolicy(workspaceId, policy);
+  }
+
+  /** Hosts that containers of this workspace tried to reach but may not. */
+  async blockedHosts(workspaceId) {
+    return this.#gateway.blocked(workspaceId);
   }
 
   async state(account) {
@@ -125,56 +142,43 @@ export class DockerRuntime {
   }
 
   async #startOrCreate(account) {
-    const container = this.#container(account);
     try {
-      const { State } = await container.inspect();
-      if (!State.Running) await container.start();
-      return container;
+      const network = await this.#gateway.ensure(account.workspace_id);
+      const container = this.#container(account);
+      const existing = await container.inspect().catch(ignoreStatus(404));
+      if (existing?.Config.Labels["kahya.version"] === CONTAINER_VERSION) {
+        if (!existing.State.Running) await container.start();
+        return container;
+      }
+      if (existing) await container.remove({ force: true });
+      return await this.#create(account, network);
     } catch (error) {
-      if (error.statusCode !== 404) throw new UserError(`Could not reach Docker: ${error.message}`, 503);
+      if (error.statusCode === 404 && /image/i.test(error.message))
+        throw new UserError("The agent image is missing. Run: npm run image", 503);
+      throw new UserError(`Could not start the container: ${error.message}`, 503);
     }
-    return this.#create(account);
   }
 
-  async #create(account) {
+  async #create(account, network) {
     const { prefix, image } = this.#config;
-    const network = await this.#ensureNetwork(`${prefix}-net-${account.workspace_id}`);
     const workDir = this.#config.accountWorkDir(account);
     fs.mkdirSync(workDir, { recursive: true });
-    const container = await this.#docker
-      .createContainer({
-        name: `${prefix}-${account.id}`,
-        Image: image,
-        Labels: { kahya: prefix, "kahya.workspace": account.workspace_id },
-        Env: ENVIRONMENT,
-        HostConfig: {
-          ...LIMITS,
-          Binds: [`${workDir}:/work`, `${prefix}-home-${account.id}:/home/node`],
-          NetworkMode: network,
-          CapDrop: ["ALL"],
-          SecurityOpt: ["no-new-privileges"],
-          ExtraHosts: ["host.docker.internal:host-gateway"],
-          RestartPolicy: { Name: "no" },
-        },
-      })
-      .catch((error) => {
-        throw new UserError(
-          error.statusCode === 404 ? "The agent image is missing. Run: npm run image" : error.message,
-          503,
-        );
-      });
+    const container = await this.#docker.createContainer({
+      name: `${prefix}-${account.id}`,
+      Image: image,
+      Labels: { kahya: prefix, "kahya.workspace": account.workspace_id, "kahya.version": CONTAINER_VERSION },
+      Env: ENVIRONMENT,
+      HostConfig: {
+        ...LIMITS,
+        Binds: [`${workDir}:/work`, `${prefix}-home-${account.id}:/home/node`],
+        NetworkMode: network,
+        CapDrop: ["ALL"],
+        SecurityOpt: ["no-new-privileges"],
+        RestartPolicy: { Name: "no" },
+      },
+    });
     await container.start();
     return container;
-  }
-
-  /** One network per workspace: containers of different workspaces cannot reach each other. */
-  async #ensureNetwork(name) {
-    try {
-      await this.#docker.getNetwork(name).inspect();
-    } catch {
-      await this.#docker.createNetwork({ Name: name, Driver: "bridge", CheckDuplicate: true }).catch(ignoreStatus(409));
-    }
-    return name;
   }
 }
 

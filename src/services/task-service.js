@@ -64,10 +64,11 @@ export class TaskService {
   copyOf(task) {
     const folder = `task-${task.id}`;
     const account = this.#registry.account(task.account_id);
-    return new ProjectCopy(
-      path.join(this.#config.accountWorkDir(account), folder),
-      path.join(this.#config.dirs.git, folder),
-    );
+    return new ProjectCopy({
+      work: path.join(this.#config.accountWorkDir(account), folder),
+      gitDir: path.join(this.#config.dirs.git, folder),
+      project: task.project_id && this.#registry.project(task.project_id).path,
+    });
   }
 
   async diff(id) {
@@ -75,12 +76,13 @@ export class TaskService {
     return this.copyOf(task).diff();
   }
 
-  async apply(id) {
+  /** `tree` comes from the diff the user looked at, so only reviewed changes reach the project. */
+  async apply(id, tree) {
     const task = this.get(id);
     requireSettled(task);
     if (task.applied_at) throw new UserError("These changes have already been applied");
     if (!task.project_id) throw new UserError("This task is not linked to a project");
-    const files = await this.copyOf(task).applyTo(this.#registry.project(task.project_id).path);
+    const files = await this.copyOf(task).apply(tree);
     this.#tasks.markApplied(id);
     this.#changed(id);
     return { files: files.length };

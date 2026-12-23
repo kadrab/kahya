@@ -9,6 +9,7 @@ export const grok = {
   login: ["grok", "login", "--device-auth"],
   tui: ["grok"],
   skillsDir: ".grok/skills",
+  hosts: ["x.ai", "*.x.ai", "grok.com", "*.grok.com"],
   run: ({ prompt, model, session }) => [
     ...["grok", "-p", prompt, "--output-format", "stream-json", "--always-approve"],
     ...optional("--model", model),

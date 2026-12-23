@@ -96,7 +96,8 @@ export const time = (t) =>
   new Date(t).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 export const num = (n) => Intl.NumberFormat("en", { notation: "compact" }).format(n);
 
-const pending = (t) => t.status === "done" && t.changed > 0 && !t.applied_at && !t.closed_at;
+const LIVE = ["queued", "running"];
+const pending = (t) => !LIVE.includes(t.status) && t.changed > 0 && !t.applied_at && !t.closed_at;
 export function status(t) {
   if (pending(t)) return ["Needs approval", "wait"];
   if (t.applied_at) return ["Applied", "ok"];

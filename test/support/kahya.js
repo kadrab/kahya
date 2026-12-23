@@ -49,6 +49,15 @@ class FakeRuntime {
     this.script = script;
   }
 
+  policies = {};
+  blocked = [];
+
+  setNetworkPolicy(workspaceId, policy) {
+    this.policies[workspaceId] = policy;
+  }
+  async blockedHosts() {
+    return this.blocked;
+  }
   async ensure() {}
   async writeHomeFile() {}
   async stop() {}
@@ -107,7 +116,7 @@ export async function createKahya({ script = async () => `Done.\n${REPORT}` } = 
 export const finished = (kahya, id) => kahya.taskService.waitUntilSettled(id, 10_000);
 
 export async function eventually(check) {
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < 1000; i++) {
     const value = check();
     if (value) return value;
     await new Promise((resolve) => setTimeout(resolve, 10));

@@ -1,4 +1,4 @@
-import { extractReport, withReportRequest } from "./prompts.js";
+import { asArgument, extractReport, withEarlierRequests, withReportRequest } from "./prompts.js";
 
 const MAX_MINUTES = 60;
 
@@ -13,6 +13,8 @@ export class TaskRunner {
   #cli;
   #bus;
   #busy = new Set();
+  #running = new Map();
+  #stopping = false;
   #cancelled = new Set();
 
   constructor({ tasks, taskService, registry, engines, accounts, skillInstaller, cli, bus }) {
@@ -47,16 +49,27 @@ export class TaskRunner {
     }
   }
 
+  /** Stops running tasks so that no agent keeps working unseen. Queued tasks start again next time. */
+  async shutdown() {
+    this.#stopping = true;
+    const running = [...this.#running.values()];
+    await Promise.all(running.map(({ account, turn }) => this.#cli.stop(account, pidKey(turn))));
+    await Promise.all(running.map(({ finished }) => finished));
+  }
+
   #pump() {
+    if (this.#stopping) return;
     for (const turn of this.#tasks.queuedTurns()) {
       if (this.#busy.has(turn.account_id)) continue;
       this.#busy.add(turn.account_id);
-      this.#runTurn(turn)
+      const finished = this.#runTurn(turn)
         .catch((error) => console.error("Could not run the task", error))
         .finally(() => {
           this.#busy.delete(turn.account_id);
+          this.#running.delete(turn.id);
           this.#pump();
         });
+      this.#running.set(turn.id, { turn, account: this.#registry.account(turn.account_id), finished });
     }
   }
 
@@ -72,23 +85,33 @@ export class TaskRunner {
       error: error.message,
     }));
     if (this.#cancelled.delete(turn.id)) outcome.status = "cancelled";
-    const changed = await this.#taskService.diff(task.id).then(
-      ({ files }) => files.length,
-      () => 0,
-    );
+    else if (this.#stopping && outcome.status !== "done")
+      Object.assign(outcome, { status: "failed", error: "Kahya was stopped" });
+    const changed = await this.#countChanges(task, outcome);
     const report = extractReport(outcome.output, outcome.status === "done");
     this.#tasks.finishTurn(turn, { ...outcome, report, changed });
     this.#announce(task.id);
     if (this.#engines.get(account.engine).quota) this.#accounts.refreshQuota(account.id).catch(() => {});
   }
 
+  /** If the changes cannot be read, the task must not look finished without any. */
+  async #countChanges(task, outcome) {
+    try {
+      return (await this.#taskService.diff(task.id)).files.length;
+    } catch (error) {
+      const message = `Could not read the changes: ${error.message}`;
+      Object.assign(outcome, { status: "failed", error: [outcome.error, message].filter(Boolean).join("\n") });
+      return task.changed;
+    }
+  }
+
   async #execute(turn, task, account) {
     const engine = this.#engines.get(account.engine);
-    await this.#prepareCopy(task);
+    await this.#taskService.copyOf(task).prepare();
     await this.#accounts.prepare(account);
     await this.#skillInstaller.install(account, engine, task.skills);
-    if (this.#cancelled.has(turn.id)) return { status: "cancelled", output: "", error: "" };
-    const input = { prompt: withReportRequest(turn.prompt), model: turn.model, session: task.session };
+    if (this.#cancelled.has(turn.id) || this.#stopping) return { status: "cancelled", output: "", error: "" };
+    const input = { prompt: this.#promptFor(turn, task), model: turn.model, session: task.session };
     return this.#cli.run(account, engine, engine.run(input), {
       cwd: `/work/task-${task.id}`,
       pidKey: pidKey(turn),
@@ -101,12 +124,9 @@ export class TaskRunner {
     });
   }
 
-  async #prepareCopy(task) {
-    const copy = this.#taskService.copyOf(task);
-    if (copy.exists) return;
-    const project = task.project_id && this.#registry.project(task.project_id);
-    if (project) await copy.createFrom(project.path);
-    else copy.createEmpty();
+  #promptFor(turn, task) {
+    const earlier = task.session ? [] : this.#tasks.turns(task.id).filter((other) => other.id < turn.id);
+    return asArgument(withReportRequest(withEarlierRequests(turn.prompt, earlier)));
   }
 
   #announce(taskId) {

@@ -11,6 +11,7 @@ export function loadConfig(env = process.env) {
     git: path.join(home, "git"), // host only: trusted git data
     skills: path.join(home, "skills"),
     clients: path.join(home, "connections"),
+    network: path.join(home, "network"), // rules read by the proxy containers
   };
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   for (const dir of Object.values(dirs)) fs.mkdirSync(dir, { recursive: true });

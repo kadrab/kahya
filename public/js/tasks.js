@@ -81,7 +81,7 @@ const row = (t, current) =>
 async function detail(id) {
   const [task, diff] = await Promise.all([
     api("/tasks/" + id),
-    api(`/tasks/${id}/diff`).catch((e) => ({ files: [], patch: "", error: e.message })),
+    api(`/tasks/${id}/diff`).catch((e) => ({ files: [], error: e.message })),
   ]);
   const account = accOf(task.account_id);
   const live = ["queued", "running"].includes(task.status);
@@ -92,8 +92,8 @@ async function detail(id) {
     detailHead(task, live),
     task.turns.map((t) => turn(t, account)),
     diff.error && h("p.bad", {}, diff.error),
-    hasChanges && changes(id, diff),
-    hasChanges && !live && !task.applied_at && approval(task, diff.files.length),
+    hasChanges && changes(id, diff.files),
+    hasChanges && !live && !task.applied_at && approval(task, diff),
     !live && followUp(id, account),
   );
 }
@@ -130,16 +130,19 @@ function sender({ source, client_id: clientId }) {
   return { user: "You", coordinator: "Coordinator" }[source];
 }
 
-function approval(task, count) {
+function approval(task, { tree, files: { length: count } }) {
   const apply = act(async () => {
-    const { files } = await api(`/tasks/${task.id}/apply`, {});
+    const { files } = await api(`/tasks/${task.id}/apply`, { tree }).catch((error) => {
+      app.render(); // the changes may be newer than what is on screen
+      throw error;
+    });
     toast(`${files} ${files === 1 ? "file" : "files"} applied to the project. Nothing was committed.`);
   });
   const dismiss = act(async () => {
     await api(`/tasks/${task.id}/close`, {});
     toast("Removed from the approval list. The changes are kept here.");
   });
-  const note = ` They are not in your project yet${task.closed_at ? "; removed from the approval list" : ""}.`;
+  const note = ` Not in your project yet${task.closed_at ? "; removed from the approval list" : ""}.`;
   return h(
     ".approve",
     {},
@@ -212,30 +215,32 @@ function report(text) {
   );
 }
 
-function changes(id, d) {
-  const parts = d.patch.split(/^(?=diff --git )/m).filter(Boolean);
+function changes(id, files) {
   return h(
     "section.changes",
     {},
     h("h2", {}, "Changes"),
-    d.files.map((f, i) =>
+    files.map((f) =>
       fold(
         `diff-${id}-${f.file}`,
         [h("span.file", {}, f.file), h("span.add", {}, "+" + f.add), h("span.del", {}, "−" + f.del)],
-        h(
-          "pre.diff",
-          {},
-          (parts[i] || "")
-            .trimEnd()
-            .split("\n")
-            .filter((l) => !/^(diff --git|index |--- |\+\+\+ )/.test(l))
-            .map((l) =>
-              h("span" + (l[0] === "+" ? ".add" : l[0] === "-" ? ".del" : l[0] === "@" ? ".mute" : ""), {}, l + "\n"),
-            ),
-        ),
-        d.files.length <= 3,
+        fileDiff(f),
+        files.length <= 3,
       ),
     ),
-    d.truncated && h("p.mute", {}, "The rest is hidden because it is too long."),
   );
+}
+
+const LINE_CLASS = { "+": ".add", "-": ".del", "@": ".mute" };
+function fileDiff({ patch, binary, truncated }) {
+  if (binary) return h("p.mute", {}, "Binary file; the content is not shown.");
+  if (!patch) return h("p.mute", {}, truncated ? "Too long to show here." : "No text changes.");
+  return [
+    h(
+      "pre.diff",
+      {},
+      patch.split("\n").map((line) => h("span" + (LINE_CLASS[line[0]] || ""), {}, line + "\n")),
+    ),
+    truncated && h("p.mute", {}, "The rest of this file is hidden because it is too long."),
+  ];
 }

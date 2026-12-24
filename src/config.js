@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 /** Reads settings from the environment; prepares folders and secrets. */
 export function loadConfig(env = process.env) {
@@ -12,6 +13,7 @@ export function loadConfig(env = process.env) {
     skills: path.join(home, "skills"),
     clients: path.join(home, "connections"),
     network: path.join(home, "network"), // rules read by the proxy containers
+    models: path.join(home, "models"), // the search model, downloaded once
   };
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   for (const dir of Object.values(dirs)) fs.mkdirSync(dir, { recursive: true });
@@ -19,6 +21,10 @@ export function loadConfig(env = process.env) {
     home,
     dirs,
     database: path.join(home, "kahya.db"),
+    auditDatabase: path.join(home, "audit.db"),
+    searchModel: env.KAHYA_SEARCH_MODEL ?? "Xenova/paraphrase-multilingual-MiniLM-L12-v2", // "off": match by letters only
+    userHome: os.homedir(), // where the user's own CLIs keep their skills
+    cli: fileURLToPath(new URL("../bin/kahya.js", import.meta.url)),
     port: Number(env.KAHYA_PORT || 4700),
     image: env.KAHYA_IMAGE || "kahya-agent:latest",
     prefix: env.KAHYA_PREFIX || "kahya",

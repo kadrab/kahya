@@ -11,7 +11,7 @@ export default [
       complexity: ["error", 12],
     },
   },
-  { files: ["src/**", "test/**", "dev/**"], languageOptions: { globals: globals.node } },
+  { files: ["src/**", "test/**", "dev/**", "bin/**"], languageOptions: { globals: globals.node } },
   {
     files: ["public/**"],
     languageOptions: { globals: { ...globals.browser, Terminal: "readonly", FitAddon: "readonly" } },

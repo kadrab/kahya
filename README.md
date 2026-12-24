@@ -11,13 +11,16 @@ _Kahya_ is the Turkish word for a steward: someone who hands out the work and as
 ## What it does
 
 - **Hard separation.** Accounts never do work for another workspace, not even when a usage limit is reached. The server and the database enforce this, not a prompt.
-- **Drive it from your own CLI.** Connect Claude Code, Codex, OpenCode, Kimi or Grok over MCP and delegate from your terminal, or use the web UI.
+- **Drive it from your own CLI.** Claude Code, Codex, OpenCode, Kimi or Grok become the coordinator: they hand work to the agents from any folder and Kahya only carries it out. In code mode the CLI writes one short script per request instead of one tool call per step.
+- **Many agents at once.** The Agents page shows every account live: what it runs, what waits behind it, with a stop button on each.
 - **Your subscriptions.** You sign in through each CLI's own login screen. Kahya never asks for an API key and never reads the credentials.
 - **Limited network.** Containers only reach their AI provider, package registries and hosts you allow.
 - **Safe changes.** Agents work on a copy. You review the diff, apply it yourself and can undo it; nothing is committed for you.
 - **Independent checks.** Kahya can run your test command after the agent, and a second account can review the changes.
 - **Full history.** Every prompt, output, report, token count and diff is kept on your computer.
-- **Skills.** Reusable instructions, shared or limited to one workspace, installed only for the task that needs them.
+- **An audit log you can search by meaning.** What was asked and what was answered is kept as named chats, without the code, in a database of its own. Ask in any language when something was done and which agent did it.
+- **Skills, chosen for you.** Reusable instructions, picked from the request without you naming them. Every coding task gets the architecture and static analysis skills.
+- **A research agent.** A predefined agent that plans, searches, verifies and writes a cited answer on its own.
 
 ## Quick start
 
@@ -66,6 +69,8 @@ Choose **Settings** next to a folder to have Kahya run commands in the copy, ins
 
 Each may take up to 15 minutes. A task itself may run for 60 minutes.
 
+The settings suggest commands found in the project's own files, such as its lint, type check and test scripts. Put the static analysis tools under **Check the changes**: then their result comes from Kahya and not from what the agent says about its own work.
+
 Turn off **Include the git history in copies** if old commits hold secrets. Agents then get the current files in a repository with a single commit.
 
 To move a folder to another workspace, remove it from the first one and add it to the other. Finish or dismiss its open tasks before that. Past tasks stay in the first workspace and can still be read there, but no longer continued, applied or undone.
@@ -80,31 +85,74 @@ If a task needs a host that is not allowed, for example `github.com` or a privat
 
 ### 3. Drive it from your own CLI (optional)
 
-Open **Connections**, choose **Connect a CLI** and run the command it gives you, for example:
+Your CLI is the coordinator; Kahya does the work with its agents. Open **Connections**, choose **Connect a CLI** and pick how it connects.
+
+**Code mode** (the default) adds a skill named `kahya` to the CLI's own skills, for Claude Code in `~/.claude/skills/kahya`. Start the CLI in any folder, as you always do, and ask:
+
+> Have the Workspace 1 agents fix the login bug and add a test, and let the research agent compare rate limiters meanwhile.
+
+The CLI reads the API once and then writes a small script for each request. The script runs inside Kahya, in a sandbox that can reach nothing but that API:
+
+```js
+async () => {
+  const sent = await Promise.all([
+    kahya.dispatch({ workspace: "workspace-1", project: "api", prompt: "Fix the login bug and add a test" }),
+    kahya.dispatch({ workspace: "workspace-1", profile: "research", prompt: "Compare rate limiters for Fastify" }),
+  ]);
+  const done = await kahya.waitForTasks({ task_ids: sent.map((task) => task.id), wait_seconds: 90 });
+  return done.map(({ id, status, approval, report }) => ({ id, status, approval, report }));
+};
+```
+
+One round trip sends both tasks, waits and returns only what matters, where MCP needs a tool call for every step and passes every intermediate result through the model. The skill holds no token; it names a launcher in `~/.kahya/connections/<name>` that does. To try a connection by hand:
+
+```bash
+~/.kahya/connections/claude-code/kahya api
+```
+
+**MCP** gives the CLI a folder of its own in which it can only delegate:
 
 ```bash
 cd ~/.kahya/connections/main-claude && claude
 ```
 
-On first start, trust the folder and approve the `kahya` server. Then ask for work as usual:
+On first start, trust the folder and approve the `kahya` server.
 
-> Fix the login bug in Workspace 1.
+Either way a connection can be limited to one workspace; it then cannot see the others at all, whatever its script tries. Applying changes to your project stays with you, in the Kahya window.
 
-Your CLI finds the right workspace, delegates the task, waits for it and passes on the report. A connection can be limited to one workspace; it then cannot see the others at all.
-
-| Your CLI    | What keeps it from doing the work itself      |
-| ----------- | --------------------------------------------- |
-| Claude Code | File and shell tools are off in this folder   |
-| OpenCode    | Every tool except Kahya is off                |
-| Kimi Code   | File writing and shell are off in this folder |
-| Codex       | Read-only: it can read files, not change them |
-| Grok Build  | Instructions only                             |
+| Your CLI    | In an MCP folder, what keeps it from doing the work itself |
+| ----------- | ---------------------------------------------------------- |
+| Claude Code | File and shell tools are off in this folder                |
+| OpenCode    | Every tool except Kahya is off                             |
+| Kimi Code   | File writing and shell are off in this folder              |
+| Codex       | Read-only: it can read files, not change them              |
+| Grok Build  | Instructions only                                          |
 
 ### 4. Built-in coordinator (optional)
 
 Prefer to stay in the browser? Add a coordinator account under **Connections**. It runs in a container without any project folders, routes what you write in Chat and gets reports on its own. Claude Code and OpenCode can take this role.
 
 It may start follow-up work when a report comes in. One message from you can lead to at most 20 task runs; then it has to ask you. **New conversation** makes it forget what was said before, which also keeps its context small.
+
+### 5. Watch and manage many agents
+
+- **Agents** shows one tile per account: the task it runs, for how long, its latest output as it is written, and the tasks waiting behind it. Stop one task, remove one from a queue, or stop everything. Drag the tiles into the order you like.
+- **History** lists every conversation by name. Agents name their own task when they finish, so a chat is called "Payment retry fix" and not "please fix the…". The search goes by meaning and across languages: "ödeme hatası ne zaman düzeltildi" finds the chat about the checkout retry, with the agent and the time. The latest chats are also in the menu on the left.
+- Drag the border of the menu, of a list or of the panel with open tasks to resize it; double-click to reset. The panel on the Chat page can also move to the other side or be hidden.
+
+### Skills and the research agent
+
+You do not choose skills. Kahya reads the request, in English or Turkish, and installs the ones that fit; a task in a project always gets `software-architecture` and `static-analysis`. Thirteen skills come with the app, from debugging to database changes, and you can edit them or add your own on the **Skills** page.
+
+For a question rather than a change, turn on **Research agent** under the message box, or let your CLI send the task with `profile: "research"`. The agent works alone in an empty folder, checks its sources and answers with citations. It needs the web: use a workspace whose network access is set to **Any public host**, ideally one without project folders.
+
+## Install it as an app (macOS)
+
+```bash
+npm install -g . && kahya install
+```
+
+This adds Kahya to your Applications folder and starts the server when you log in. `kahya open` opens the window, `kahya uninstall` removes both and keeps your data. Build the agent image once with `make image` first. In Chrome or Edge you can instead install the page itself from the address bar.
 
 ## Supported worker CLIs
 
@@ -127,7 +175,7 @@ flowchart LR
     You --> UI[Web UI]
     You --> CLI[Your own CLI]
     UI --> S[Kahya server]
-    CLI -->|MCP| S
+    CLI -->|script or MCP| S
     S --> W1
     S --> W2
     subgraph W1[Workspace 1]
@@ -156,6 +204,8 @@ flowchart LR
 - An agent can read the login data in its own container. Do not run repositories you do not trust.
 - In a git repository or a subfolder of one, ignored files and untracked `.env` files are not copied. Without git, everything except `.env`, `node_modules` and virtual environments is copied. Other secret files are copied unless git ignores them.
 - A coordinator sees what you write to it, task titles and reports. If you turn off report sharing in the workspace settings, it only sees the status of tasks there.
+- The search model runs on your computer; nothing you search or store is sent anywhere. It is downloaded once from huggingface.co, about 120 MB. Without it the search still works, by matching letters.
+- The audit log (`~/.kahya/audit.db`) only grows. It keeps requests, replies and reports; code blocks are cut out and diffs are never written to it.
 - Use every account within the terms of its provider and its owner. Kahya is not a way around usage limits and does not switch accounts for you.
 
 ## Project status
@@ -174,12 +224,13 @@ Each account gets a new container from that image the next time it is used. Logi
 
 ## Configuration
 
-| Variable       | Default              | Meaning                                       |
-| -------------- | -------------------- | --------------------------------------------- |
-| `KAHYA_PORT`   | `4700`               | Port of the web UI and the MCP server         |
-| `KAHYA_HOME`   | `~/.kahya`           | Database, project copies, skills, connections |
-| `KAHYA_IMAGE`  | `kahya-agent:latest` | Agent image                                   |
-| `KAHYA_PREFIX` | `kahya`              | Prefix for containers, volumes and networks   |
+| Variable             | Default                                        | Meaning                                                        |
+| -------------------- | ---------------------------------------------- | -------------------------------------------------------------- |
+| `KAHYA_PORT`         | `4700`                                         | Port of the web UI and the MCP server                          |
+| `KAHYA_HOME`         | `~/.kahya`                                     | Database, project copies, skills, connections                  |
+| `KAHYA_IMAGE`        | `kahya-agent:latest`                           | Agent image                                                    |
+| `KAHYA_PREFIX`       | `kahya`                                        | Prefix for containers, volumes and networks                    |
+| `KAHYA_SEARCH_MODEL` | `Xenova/paraphrase-multilingual-MiniLM-L12-v2` | Model for the search by meaning; `off` matches by letters only |
 
 With make, use `make IMAGE=... PREFIX=...` for the last two.
 

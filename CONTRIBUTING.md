@@ -8,12 +8,15 @@ An account only does work for its own workspace. Limits and errors do not change
 
 ## Layers
 
-`http`, `mcp` → `services` → `store`, `runtime`, `engines`. Dependencies only point in this direction.
+`http`, `mcp`, `codemode`, `cli` → `tools` → `services` → `store`, `runtime`, `engines`. Dependencies only point in this direction.
 
 - **engines/**: one file per CLI. The contract is in `engine.js`.
 - **services/**: business rules. They do not talk to Docker directly. SQL belongs in `store/`, except for `Registry`, `ClientService` and `EngineCatalog`, which own their tables.
 - **store/**: SQL. Append schema changes to `migrations.js` as a new version; never edit a released one.
-- **http/, mcp/**: translation only, no business rules.
+- **tools/**: what a coordinator can do, each as a name, a zod input and a function bound to a `Caller`. Add a capability here, once.
+- **http/, mcp/, codemode/**: translation only, no business rules. `mcp` offers the tools as MCP tools, `codemode` as a typed API for scripts.
+- **runtime/**: everything that runs outside our own logic: Docker, git, the script sandbox, the search model.
+- **cli/**: the `kahya` command. It talks to the server over HTTP like any other client.
 - **services/index.js**: the only place where objects are wired together.
 
 ## Code rules
@@ -23,7 +26,8 @@ An account only does work for its own workspace. Limits and errors do not change
 - Pass dependencies through the constructor.
 - Answer permission questions through the `Caller` contract (`userCaller`, `ClientCaller`, `CoordinatorTurn`).
 - Throw `UserError` for anything the user should read. Do not swallow unexpected errors.
-- Treat agent output, reports and the agent's git settings as untrusted data.
+- Treat agent output, reports, names agents give their tasks, the agent's git settings and scripts from a coordinator as untrusted data.
+- The audit log holds what was said, never code or diffs, and its rows are only added.
 - Comments explain why, not what.
 
 ## Before you open a pull request

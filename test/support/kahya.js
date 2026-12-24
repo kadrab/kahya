@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { loadConfig } from "../../src/config.js";
 import { builtinEngines } from "../../src/engines/index.js";
+import { createApp } from "../../src/http/app.js";
 import { parseClaudeStream } from "../../src/engines/events.js";
 import { createServices } from "../../src/services/index.js";
 
@@ -127,6 +128,15 @@ export async function createKahya({
   }
   await services.start();
   return { ...services, home, folders };
+}
+
+/** The same Kahya, listening on its port until the test ends. */
+export async function startServer(t, options) {
+  const kahya = await createKahya(options);
+  const app = await createApp(kahya);
+  await app.listen({ port: kahya.config.port, host: "127.0.0.1" });
+  t.after(() => app.close());
+  return kahya;
 }
 
 export const finished = (kahya, id) => kahya.taskService.waitUntilSettled(id, 10_000);

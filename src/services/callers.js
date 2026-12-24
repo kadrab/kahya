@@ -8,6 +8,7 @@ import { UserError } from "../errors.js";
  * @property {string|null} clientId
  * @property {number|null} requestId  The chat message to the coordinator that this work goes back to.
  * @property {(workspaceId: string) => boolean} canSee
+ * @property {(workspace: object|null) => boolean} canReadChats  What was said there; null is the chat with the built-in coordinator.
  * @property {(workspaceId: string) => void} authorizeStart  Throws UserError when not allowed.
  * @property {() => void} recordStart
  */
@@ -18,6 +19,7 @@ export const userCaller = Object.freeze({
   clientId: null,
   requestId: null,
   canSee: () => true,
+  canReadChats: () => true,
   authorizeStart: () => {},
   recordStart: () => {},
 });
@@ -40,12 +42,19 @@ export class ClientCaller {
     return !this.#client.workspace_id || this.#client.workspace_id === workspaceId;
   }
 
+  canReadChats(workspace) {
+    return sharesWith(this, workspace);
+  }
+
   authorizeStart(workspaceId) {
     if (!this.canSee(workspaceId)) throw new UserError("This connection has no access to that workspace", 403);
   }
 
   recordStart() {}
 }
+
+/** A coordinator reads what was said in a workspace only if it can see it and reports are shared there. */
+const sharesWith = (caller, workspace) => !!workspace && caller.canSee(workspace.id) && !!workspace.share_reports;
 
 const MAX_STARTS_PER_TURN = 8;
 export const MAX_STARTS_PER_REQUEST = 20;
@@ -70,6 +79,10 @@ export class CoordinatorTurn {
 
   canSee(workspaceId) {
     return !this.#onlyWorkspace || this.#onlyWorkspace === workspaceId;
+  }
+
+  canReadChats(workspace) {
+    return sharesWith(this, workspace);
   }
 
   authorizeStart(workspaceId) {

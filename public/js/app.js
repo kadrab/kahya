@@ -1,8 +1,11 @@
 import { $, api, app, toast } from "./lib.js";
+import { boardPage, elapsed } from "./board.js";
 import { chatPage } from "./chat.js";
 import { clientsPage } from "./clients.js";
+import { historyPage } from "./history.js";
 import { connectLive } from "./live.js";
 import { drawNav } from "./nav.js";
+import { applyLayout, splitter } from "./panes.js";
 import { skillsPage } from "./skills.js";
 import { tasksPage } from "./tasks.js";
 import { captureView, restoreView } from "./view-state.js";
@@ -10,7 +13,9 @@ import { workspacePage } from "./workspace.js";
 
 const PAGES = {
   chat: chatPage,
+  agents: boardPage,
   tasks: tasksPage,
+  history: historyPage,
   workspace: workspacePage,
   skills: skillsPage,
   connections: clientsPage,
@@ -60,6 +65,16 @@ function closeOtherMenus({ target }) {
   });
 }
 
+/** Running times count up between two redraws. */
+function tick() {
+  document.querySelectorAll("[data-since]").forEach((element) => {
+    element.textContent = elapsed(Number(element.dataset.since));
+  });
+}
+
+applyLayout();
+document.body.append(splitter("nav"));
+setInterval(tick, 1000);
 addEventListener("hashchange", () => app.render().catch(report));
 addEventListener("click", closeOtherMenus);
 connectLive(() => scheduleRefresh());

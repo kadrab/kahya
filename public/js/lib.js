@@ -33,6 +33,9 @@ const ICONS = {
   send: "M12 19V5M6 11l6-6l6 6",
   bell: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4",
   more: "M5 12h.01M12 12h.01M19 12h.01",
+  grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+  clock: "M12 21a9 9 0 1 0 0-18a9 9 0 0 0 0 18M12 7v5l3 2",
+  swap: "M7 7h13M16 3l4 4l-4 4M17 17H4M8 13l-4 4l4 4",
 };
 export function icon(name) {
   const ns = "http://www.w3.org/2000/svg",

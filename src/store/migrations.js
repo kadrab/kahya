@@ -67,4 +67,10 @@ export const migrations = [
   ALTER TABLE turns ADD COLUMN request_id INTEGER REFERENCES chat(id);
   CREATE INDEX turns_by_request ON turns(request_id);
   `,
+  // A task can run under a predefined agent profile; a connection can use code mode instead of MCP.
+  `
+  ALTER TABLE tasks ADD COLUMN profile TEXT NOT NULL DEFAULT '';
+  ALTER TABLE clients ADD COLUMN mode TEXT NOT NULL DEFAULT 'mcp';
+  ALTER TABLE clients ADD COLUMN skill_path TEXT NOT NULL DEFAULT '';
+  `,
 ];

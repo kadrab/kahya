@@ -1,12 +1,17 @@
 import { loadConfig } from "./config.js";
 import { createApp } from "./http/app.js";
 import { DockerRuntime } from "./runtime/docker-runtime.js";
+import { ModelEmbedder, NgramEmbedder } from "./runtime/embedder.js";
 import { createServices } from "./services/index.js";
 
 const STOP_TIMEOUT_MS = 12_000;
 
 const config = loadConfig();
-const services = createServices({ config, runtime: new DockerRuntime(config) });
+const embedder =
+  config.searchModel === "off"
+    ? new NgramEmbedder()
+    : new ModelEmbedder({ model: config.searchModel, cacheDir: config.dirs.models });
+const services = createServices({ config, runtime: new DockerRuntime(config), embedder });
 const app = await createApp(services);
 await app.listen({ port: config.port, host: "127.0.0.1" });
 await services.start();

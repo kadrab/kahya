@@ -1,4 +1,5 @@
-import { extractReport, formatReport, reportVerdict } from "./prompts.js";
+import { cleanName } from "./chat-namer.js";
+import { extractReport, formatReport, reportTitle, reportVerdict } from "./prompts.js";
 
 const WAKE_INTERVAL_MS = 60_000;
 
@@ -95,12 +96,19 @@ export class TaskRunner {
     const report = structured || extractReport(outcome.output, outcome.status === "done");
     const verdict = outcome.check?.status === "failed" ? "check_failed" : reportVerdict(report);
     this.#tasks.finishTurn(turn, { ...outcome, report, verdict, changed });
+    this.#nameAfterFirstTurn(task, report);
 
     if (outcome.status === "limit") await this.#handleLimit(task, account.id);
     else {
       this.#announce(task.id);
       if (this.#engines.get(account.engine).quota) this.#accounts.refreshQuota(account.id).catch(() => {});
     }
+  }
+
+  /** The agent knows what the task turned out to be; later turns keep the name the user has seen. */
+  #nameAfterFirstTurn(task, report) {
+    const name = cleanName(reportTitle(report));
+    if (name && this.#tasks.turnCount(task.id) === 1) this.#tasks.rename(task.id, name);
   }
 
   /** The account is paused and stays the same; work never moves to another one. */

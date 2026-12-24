@@ -19,6 +19,7 @@ import {
   accOf,
   pausedUntil,
 } from "./lib.js";
+import { splitter } from "./panes.js";
 
 let filter = "";
 export const showAccount = (id) => {
@@ -61,6 +62,7 @@ export async function tasksPage(id) {
         ? list.map((t) => row(t, id))
         : h("p.mute.pad", {}, filter ? "No tasks match this filter." : "No tasks yet. Send the first one from Chat."),
     ),
+    splitter("list"),
     task ||
       h("section.detail.empty", {}, h("p.mute", {}, "Pick a task on the left to see its prompt, output and changes.")),
   );
@@ -93,7 +95,7 @@ async function detail(id) {
     "section.detail",
     { color: wsOf(task.workspace_id).color, "data-scroll": "detail-" + id },
     detailHead(task, live),
-    task.turns.map((t) => turn(t, account)),
+    task.turns.map((t) => turn(t, account, task)),
     diff.error && h("p.bad", {}, diff.error),
     hasChanges && changes(id, diff.files),
     hasChanges && canAct && !task.applied_at && approval(task, diff),
@@ -124,6 +126,7 @@ function detailHead(task, live) {
       fact("Account", accOf(task.account_id).name),
       fact("Project", project?.name || "None"),
       fact("Sent by", sender(task)),
+      task.profile && fact("Works as", app.state.profiles.find((p) => p.id === task.profile)?.name || task.profile),
       task.skills.length > 0 && fact("Skills", task.skills.join(", ")),
       task.reviews_task_id && fact("Reviews", taskLink(task.reviews_task_id)),
       task.reviews.length > 0 &&
@@ -214,7 +217,15 @@ function followUp(id, account) {
 
 const fact = (k, v) => h("div", {}, h("dt", {}, k), h("dd", {}, v));
 
-function turn(r, a) {
+/** What an agent with a profile, such as research, hands over is its reply; the report block only sums it up. */
+const answerOf = (output) => output.replace(/<REPORT>[\s\S]*?(<\/REPORT>|$)/g, "").trim();
+
+const findings = (r, task) => {
+  const answer = task.profile && r.status !== "running" ? answerOf(r.output) : "";
+  return answer && h("section.findings", {}, markdown(answer));
+};
+
+function turn(r, a, task) {
   const facts = [
     time(r.created_at),
     r.model || "default model",
@@ -231,6 +242,7 @@ function turn(r, a) {
       {},
       h("p.mute", {}, `${a.name}, ${facts}`),
       r.error && h("pre.bad", {}, r.error),
+      findings(r, task),
       r.report && report(r.report),
       r.check_status && check(r),
       r.events.length > 0 &&
@@ -267,8 +279,9 @@ const check = ({ id, check_status: result, check_output: output }) =>
 export const eventLine = (e) =>
   h("span." + ({ tool: "tool", error: "bad", log: "mute" }[e.kind] || "text"), {}, e.text + "\n");
 
-const LABELS = ["Status", "Changes", "Tests", "Open items"];
-function report(text) {
+const NAME = "Title"; // already shown as the name of the task
+const LABELS = [NAME, "Status", "Changes", "Tests", "Open items"];
+export function report(text) {
   const found = [];
   for (const l of text.split("\n")) {
     const m = /^\s*\**([^:*]+)\**:\**\s*(.*)/.exec(l),
@@ -280,7 +293,9 @@ function report(text) {
   return h(
     "dl.report",
     {},
-    found.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, markdown(v.trim() || "Not stated")))),
+    found
+      .filter(([k]) => k !== NAME)
+      .map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, markdown(v.trim() || "Not stated")))),
   );
 }
 

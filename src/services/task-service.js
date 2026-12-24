@@ -2,10 +2,13 @@ import path from "node:path";
 import { UserError } from "../errors.js";
 import { ProjectCopy } from "../runtime/project-copy.js";
 import { isLive } from "../store/task-store.js";
+import { findProfile } from "./agent-profiles.js";
 import { userCaller } from "./callers.js";
+import { nameFromPrompt } from "./chat-namer.js";
 import { resumePrompt, reviewPrompt } from "./prompts.js";
 
 const TITLE_LENGTH = 120;
+const CODE = "code"; // a task that works in a copy of a project
 const MAX_AUTOMATIC_RESUMES = 5;
 const REVIEW_SKILL = "code-review";
 
@@ -14,15 +17,15 @@ export class TaskService {
   #tasks;
   #registry;
   #engines;
-  #skills;
+  #skillSelector;
   #bus;
   #config;
 
-  constructor({ tasks, registry, engines, skills, bus, config }) {
+  constructor({ tasks, registry, engines, skillSelector, bus, config }) {
     this.#tasks = tasks;
     this.#registry = registry;
     this.#engines = engines;
-    this.#skills = skills;
+    this.#skillSelector = skillSelector;
     this.#bus = bus;
     this.#config = config;
   }
@@ -33,20 +36,27 @@ export class TaskService {
     return task;
   }
 
-  dispatch({ workspace: workspaceId, project, account, prompt, skills, reason = "" }, caller = userCaller) {
+  /** `profile` runs the task as a predefined agent; `skills` adds to the ones chosen automatically. */
+  dispatch({ workspace: workspaceId, project, account, prompt, skills, profile, reason = "" }, caller = userCaller) {
     const workspace = this.#registry.requireWorkspace(workspaceId);
     caller.authorizeStart(workspace.id);
     const text = requireText(prompt, "The task text is empty");
-    const chosenProject = this.#chooseProject(workspace, project);
+    const role = findProfile(profile);
+    const chosenProject = this.#projectFor(workspace, project, role);
     const chosenAccount = this.#chooseAccount(workspace, account);
+    const kind = role ? role.kind : chosenProject ? CODE : "";
     const id = this.#tasks.create({
       workspaceId: workspace.id,
       account: chosenAccount,
-      projectId: chosenProject?.id ?? null,
-      title: text.split("\n")[0].slice(0, TITLE_LENGTH),
+      projectId: chosenProject ? chosenProject.id : null,
+      title: nameFromPrompt(text),
       reason: reason || (account ? "" : "Default account of the workspace"),
       ...originOf(caller),
-      skills: this.#chooseSkills(workspace, text, skills),
+      skills: this.#skillSelector.select({
+        ...{ workspaceId: workspace.id, prompt: text, kind, wanted: skills },
+        byWords: role ? role.matchesSkills : true,
+      }),
+      profile: role ? role.id : "",
       prompt: text,
     });
     return this.#queued(id, caller);
@@ -80,7 +90,12 @@ export class TaskService {
       ...{ workspaceId: workspace.id, account, projectId: task.project_id, reviews: id },
       ...{ title: `Review: ${task.title}`.slice(0, TITLE_LENGTH), reason: `Review of task ${id}` },
       ...originOf(caller),
-      skills: this.#chooseSkills(workspace, "", [REVIEW_SKILL]),
+      skills: this.#skillSelector.select({
+        workspaceId: workspace.id,
+        prompt: "",
+        kind: "review",
+        wanted: [REVIEW_SKILL],
+      }),
       prompt: reviewPrompt(this.#tasks.turns(id)),
     });
     return this.#queued(reviewId, caller);
@@ -171,6 +186,12 @@ export class TaskService {
       throw new UserError("The project of this task was removed from the workspace. The task can only be read.");
   }
 
+  /** A profile that needs no project works in an empty folder unless one is named. */
+  #projectFor(workspace, wanted, role) {
+    const named = wanted != null && wanted !== "";
+    return role && !role.needsProject && !named ? null : this.#chooseProject(workspace, wanted);
+  }
+
   /** By id (a number) or by name. */
   #chooseProject(workspace, wanted) {
     const projects = this.#registry.projects(workspace.id);
@@ -204,12 +225,6 @@ export class TaskService {
     if (this.#engines.get(account.engine).requiresModel && !account.model)
       throw new UserError(`Choose a model for ${account.name} first`, 422);
     return account;
-  }
-
-  #chooseSkills(workspace, prompt, wanted) {
-    if (!wanted) return this.#skills.suggest(prompt, workspace.id);
-    const available = new Set(this.#skills.forWorkspace(workspace.id).map((skill) => skill.name));
-    return wanted.filter((name) => available.has(name));
   }
 
   #queued(id, caller) {

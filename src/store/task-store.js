@@ -35,12 +35,43 @@ export class TaskStore {
     return this.#db.all(`SELECT * FROM tasks WHERE ${IS_OPEN} ORDER BY updated_at DESC`);
   }
 
-  create({ workspaceId, account, projectId, title, reason, source, clientId, skills, prompt, reviews, requestId }) {
+  /** Queued and running tasks with the turn that is waiting or running, oldest first. */
+  live() {
+    return this.#db.all(
+      `SELECT t.id, t.title, t.workspace_id, t.account_id, t.project_id, t.profile, t.source, t.status,
+              n.id turn_id, n.created_at queued_at, n.started_at
+       FROM tasks t JOIN turns n ON n.id = (SELECT max(id) FROM turns WHERE task_id = t.id)
+       WHERE t.status IN ('queued','running') ORDER BY n.id`,
+    );
+  }
+
+  /** Tasks that ended most recently. */
+  settled(limit) {
+    return this.#db.all(
+      "SELECT * FROM tasks WHERE status NOT IN ('queued','running') ORDER BY updated_at DESC, id DESC LIMIT ?",
+      limit,
+    );
+  }
+
+  create({
+    workspaceId,
+    account,
+    projectId,
+    title,
+    reason,
+    source,
+    clientId,
+    skills,
+    prompt,
+    reviews,
+    requestId,
+    profile = "",
+  }) {
     return this.#db.transaction(() => {
       const now = Date.now();
       const { lastInsertRowid } = this.#db.run(
-        `INSERT INTO tasks(workspace_id,account_id,project_id,title,reason,source,client_id,skills,reviews_task_id,status,created_at,updated_at)
-         VALUES(?,?,?,?,?,?,?,?,?,'queued',?,?)`,
+        `INSERT INTO tasks(workspace_id,account_id,project_id,title,reason,source,client_id,skills,reviews_task_id,profile,status,created_at,updated_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,'queued',?,?)`,
         ...[
           workspaceId,
           account.id,
@@ -51,6 +82,7 @@ export class TaskStore {
           clientId,
           JSON.stringify(skills),
           reviews ?? null,
+          profile,
           now,
           now,
         ],
@@ -72,6 +104,10 @@ export class TaskStore {
         ...[source, clientId, now, id],
       );
     });
+  }
+
+  rename(id, title) {
+    this.#db.run("UPDATE tasks SET title=? WHERE id=?", title, id);
   }
 
   setSession(id, session) {
@@ -101,6 +137,10 @@ export class TaskStore {
 
   turns(taskId) {
     return this.#db.all("SELECT * FROM turns WHERE task_id=? ORDER BY id", taskId);
+  }
+
+  turnCount(taskId) {
+    return this.#db.get("SELECT count(*) n FROM turns WHERE task_id=?", taskId).n;
   }
 
   /** How many turns one message to the coordinator has led to so far. */

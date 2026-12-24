@@ -4,17 +4,8 @@ import path from "node:path";
 import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { createApp } from "../src/http/app.js";
 import { CoordinatorTurn } from "../src/services/callers.js";
-import { createKahya, REPORT } from "./support/kahya.js";
-
-async function startServer(t, options) {
-  const kahya = await createKahya(options);
-  const app = await createApp(kahya);
-  await app.listen({ port: kahya.config.port, host: "127.0.0.1" });
-  t.after(() => app.close());
-  return kahya;
-}
+import { REPORT, startServer } from "./support/kahya.js";
 
 /** Connects with the .mcp.json file that Claude Code would read. */
 async function connect(t, kahya, input = {}) {
@@ -47,10 +38,15 @@ test("an external CLI delegates, waits and gets the report; approval stays with 
     "cancel_task",
     "continue_task",
     "dispatch",
+    "get_chat",
     "get_task",
+    "list_chats",
     "list_workspaces",
     "recent_tasks",
     "review_task",
+    "running_tasks",
+    "search_history",
+    "wait_for_tasks",
   ]);
   const workspaces = await call("list_workspaces");
   assert.deepEqual(

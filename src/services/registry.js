@@ -2,6 +2,7 @@ import path from "node:path";
 import { UserError } from "../errors.js";
 import { IS_OPEN } from "../store/task-store.js";
 import { slugify } from "../text.js";
+import { suggestProjectCommands } from "../runtime/project-checks.js";
 import { foldersOverlap, resolveProjectFolder } from "../runtime/project-folder.js";
 
 export const COORDINATOR_WORKSPACE = "coordinator"; // special workspace without projects
@@ -176,6 +177,11 @@ export class Registry {
       ...[name.trim(), setup_command.trim(), check_command.trim(), copy_history ? 1 : 0, id],
     );
     this.#changed("projects");
+  }
+
+  /** What the project's own files say about how to prepare and check it; the user decides whether to use it. */
+  suggestedCommands(id) {
+    return suggestProjectCommands(this.#activeProject(id).path);
   }
 
   /** Frees the folder for another workspace. With past tasks the record stays, so their history is complete. */

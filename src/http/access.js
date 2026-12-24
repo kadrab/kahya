@@ -9,18 +9,20 @@ const HEADERS = {
     "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
 };
 
+const CONNECTION_ROUTES = new Set(["/mcp", "/code", "/code/api"]);
+
 const readCookie = (request) => new RegExp(`(?:^|; )${COOKIE}=([^;]+)`).exec(request.headers.cookie || "")?.[1];
 
 /**
  * Access to the UI. Containers can reach the host, so listening on 127.0.0.1 is not enough; every
- * request needs the token. /mcp checks its own token in `mcp-route`.
+ * request needs the token. /mcp and /code check the token of a connection themselves.
  */
 export function protectUi(app, { port, uiToken }) {
   const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   app.addHook("onRequest", async (request, reply) => {
     reply.headers(HEADERS);
     const [pathname] = request.url.split("?");
-    if (pathname === "/mcp") return;
+    if (CONNECTION_ROUTES.has(pathname)) return;
     if (!hosts.has(request.headers.host)) return reply.code(403).send({ error: "invalid host" });
     const { origin } = request.headers;
     if (origin && !hosts.has(origin.replace(/^http:\/\//, "")))

@@ -126,6 +126,7 @@ Summarise it briefly for the user.`;
 
   #say(role, text, taskId = null) {
     const id = this.#chat.add(role, text, taskId);
+    this.#bus.emit("chat-message", { role, text });
     this.#bus.emit("change", { what: "chat" });
     return id;
   }

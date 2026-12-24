@@ -1,16 +1,27 @@
 import fs from "node:fs";
 import path from "node:path";
 import { hashSecret, newSecret } from "../config.js";
+import { json } from "../engines/engine.js";
 import { UserError } from "../errors.js";
 import { shellQuote, slugify } from "../text.js";
 import { ClientCaller } from "./callers.js";
+import { coordinatorSkill } from "./coordinator-skill.js";
 import { CLIENT_INSTRUCTIONS } from "./prompts.js";
 
 const SEEN_INTERVAL_MS = 30_000;
+const SKILL_NAME = "kahya";
+const SKILL_FILE = "SKILL.md";
+const CONNECTION_FILE = "connection.json";
+const LAUNCHER = "kahya";
+export const MODES = ["code", "mcp"];
 
 /**
- * Connects the user's own CLI as a coordinator. Each connection has its own token and a ready-made
- * folder with the settings for that CLI. Only a hash of the token is stored.
+ * Connects the user's own CLI as a coordinator. Each connection has its own token, of which only a
+ * hash is stored, and a folder with what that CLI needs.
+ *
+ * - `mcp`: the CLI is started in the connection folder, where it has the MCP server and little else.
+ * - `code`: a skill in the CLI's own skill folder, so it can delegate from any folder by running the
+ *   launcher of the connection.
  */
 export class ClientService {
   #db;
@@ -19,14 +30,25 @@ export class ClientService {
   #bus;
   #root;
   #url;
+  #home;
+  #cli;
 
-  constructor({ db, engines, registry, bus, root, url }) {
+  /**
+   * @param {object} options
+   * @param {string} options.root  Folder of the connections.
+   * @param {string} options.url   Address of the server.
+   * @param {string} options.home  The user's home folder, where their CLIs look for skills.
+   * @param {string[]} options.cli Command that starts the Kahya command line.
+   */
+  constructor({ db, engines, registry, bus, root, url, home, cli }) {
     this.#db = db;
     this.#engines = engines;
     this.#registry = registry;
     this.#bus = bus;
     this.#root = root;
     this.#url = url;
+    this.#home = home;
+    this.#cli = cli;
   }
 
   list() {
@@ -34,36 +56,50 @@ export class ClientService {
       id: client.id,
       name: client.name,
       engine: client.engine,
+      mode: client.mode,
       workspace_id: client.workspace_id,
       created_at: client.created_at,
       last_seen_at: client.last_seen_at,
+      skill_path: client.skill_path,
       command: this.#command(client),
     }));
   }
 
-  create({ engine: engineId, name, workspace_id: workspaceId }) {
+  /** The name a connection was given; also for one that was disconnected since. */
+  name(id) {
+    return this.#db.get("SELECT name FROM clients WHERE id=?", id)?.name;
+  }
+
+  create({ engine: engineId, name, workspace_id: workspaceId, mode = "mcp" }) {
     const engine = this.#engines.get(engineId);
-    if (!engine.client) throw new UserError(`${engine.name} cannot connect to Kahya as a coordinator`);
-    if (workspaceId) this.#registry.requireWorkspace(workspaceId);
+    if (!MODES.includes(mode)) throw new UserError("Unknown connection type: " + mode);
+    if (mode === "mcp" && !engine.client)
+      throw new UserError(`${engine.name} cannot connect to Kahya as a coordinator`);
+    const workspace = workspaceId ? this.#registry.requireWorkspace(workspaceId) : null;
     const label = name?.trim() || engine.name;
     const id = this.#freeId(slugify(label) || engine.id);
     const token = newSecret();
-    this.#writeFiles(id, engine.client.files({ url: this.#url, token }, CLIENT_INSTRUCTIONS));
+    const skillPath = mode === "code" ? this.#installSkill(id, engine, workspace, token) : "";
+    if (mode === "mcp")
+      this.#writeFiles(this.#folder(id), engine.client.files({ url: `${this.#url}/mcp`, token }, CLIENT_INSTRUCTIONS));
     this.#db.run(
-      "INSERT INTO clients(id,name,engine,workspace_id,token_hash,created_at) VALUES(?,?,?,?,?,?)",
-      ...[id, label, engine.id, workspaceId || null, hashSecret(token), Date.now()],
+      "INSERT INTO clients(id,name,engine,workspace_id,token_hash,mode,skill_path,created_at) VALUES(?,?,?,?,?,?,?,?)",
+      ...[id, label, engine.id, workspaceId || null, hashSecret(token), mode, skillPath, Date.now()],
     );
     this.#changed();
     return { id };
   }
 
-  /** Invalidates the token and deletes the config files that hold it. Past tasks stay. */
+  /** Invalidates the token and deletes the files that hold or use it. Past tasks stay. */
   revoke(id) {
     const client = this.#db.get("SELECT * FROM clients WHERE id=? AND revoked_at IS NULL", id);
     if (!client) throw new UserError("Connection not found", 404);
     this.#db.run("UPDATE clients SET revoked_at=? WHERE id=?", Date.now(), id);
-    const generated = this.#engines.get(client.engine).client.files({ url: "", token: "" }, "");
-    for (const file of generated) fs.rmSync(path.join(this.#folder(id), file.path), { force: true });
+    const engine = this.#engines.get(client.engine);
+    const generated = client.mode === "mcp" ? engine.client.files({ url: "", token: "" }, "") : [];
+    for (const file of [...generated.map((item) => item.path), CONNECTION_FILE, LAUNCHER])
+      fs.rmSync(path.join(this.#folder(id), file), { force: true });
+    if (client.skill_path && this.#ownsSkill(client)) fs.rmSync(client.skill_path, { recursive: true, force: true });
     this.#changed();
   }
 
@@ -78,15 +114,44 @@ export class ClientService {
     return new ClientCaller(client);
   }
 
-  #writeFiles(id, files) {
+  /** The token stays in the connection folder; the skill only names the launcher next to it. */
+  #installSkill(id, engine, workspace, token) {
+    const folder = this.#folder(id);
+    const launcher = path.join(folder, LAUNCHER);
+    const start = this.#cli.map(shellQuote).join(" ");
+    this.#writeFiles(folder, [
+      { path: CONNECTION_FILE, content: json({ url: this.#url, token }) },
+      {
+        path: LAUNCHER,
+        content: `#!/bin/sh\n# Kahya connection "${id}". The token is in ${CONNECTION_FILE}, next to this file.\nKAHYA_CONNECTION="$(dirname "$0")/${CONNECTION_FILE}" exec ${start} "$@"\n`,
+        mode: 0o700,
+      },
+    ]);
+    const skills = path.join(this.#home, engine.skillsDir);
+    const name = fs.existsSync(path.join(skills, SKILL_NAME)) ? `${SKILL_NAME}-${id}` : SKILL_NAME;
+    const scope = workspace ? `only the workspace "${workspace.name}"` : "all workspaces";
+    const content = coordinatorSkill({ name, command: shellQuote(launcher), scope });
+    fs.mkdirSync(path.join(skills, name), { recursive: true });
+    fs.writeFileSync(path.join(skills, name, SKILL_FILE), content);
+    return path.join(skills, name);
+  }
+
+  /** The user may have replaced the skill with something of their own in the meantime. */
+  #ownsSkill(client) {
+    const file = path.join(client.skill_path, SKILL_FILE);
+    return fs.existsSync(file) && fs.readFileSync(file, "utf8").includes(path.join(this.#folder(client.id), LAUNCHER));
+  }
+
+  #writeFiles(folder, files) {
     for (const file of files) {
-      const target = path.join(this.#folder(id), file.path);
+      const target = path.join(folder, file.path);
       fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
-      fs.writeFileSync(target, file.content, { mode: 0o600 });
+      fs.writeFileSync(target, file.content, { mode: file.mode || 0o600 });
     }
   }
 
   #command(client) {
+    if (client.mode === "code") return `${shellQuote(path.join(this.#folder(client.id), LAUNCHER))} api`;
     const { command } = this.#engines.get(client.engine).client;
     return `cd ${shellQuote(this.#folder(client.id))} && ${command.map(shellQuote).join(" ")}`;
   }

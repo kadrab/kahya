@@ -2,9 +2,12 @@ import { $, h, app, icon, workspaces, accountsIn, wsOf, coordinator, pending, CO
 import { newWorkspace } from "./dialogs.js";
 import { notificationsOn, showWaiting, toggleNotifications } from "./notifications.js";
 
+const RECENT_CHATS = 6;
 const LINKS = [
   { page: "chat", label: "Chat", icon: "chat" },
+  { page: "agents", label: "Agents", icon: "grid" },
   { page: "tasks", label: "Tasks", icon: "tasks" },
+  { page: "history", label: "History", icon: "clock" },
   { page: "skills", label: "Skills", icon: "book" },
   { page: "connections", label: "Connections", icon: "link" },
 ];
@@ -22,6 +25,7 @@ export function drawNav(route) {
       LINKS.map((link) => pageLink(link, route, waiting)),
       notificationButton(),
     ),
+    recentChats(route),
     h(
       ".nav-group.areas",
       { "data-scroll": "areas" },
@@ -35,6 +39,31 @@ export function drawNav(route) {
 }
 
 const waitingCount = () => app.state.open.filter(pending).length;
+const liveCount = () => app.state.open.length - waitingCount();
+
+/** The latest conversations by name, as a shortcut into the history. */
+function recentChats(route) {
+  const chats = app.state.chats.slice(0, RECENT_CHATS);
+  if (!chats.length) return null;
+  return h(
+    ".nav-group.chats",
+    {},
+    h(".nav-title", {}, "Recent chats"),
+    chats.map((chat) =>
+      h(
+        "a.nav-chat",
+        {
+          href: `#/history/${chat.id}`,
+          color: wsOf(chat.workspace_id).color,
+          title: chat.title,
+          "aria-current": route.page === "history" && route.id === String(chat.id) && "page",
+        },
+        h("i.swatch"),
+        h("span.grow", {}, chat.title),
+      ),
+    ),
+  );
+}
 
 function notificationButton() {
   const on = notificationsOn();
@@ -58,6 +87,7 @@ function pageLink({ page, label, icon: name }, route, waiting) {
     icon(name),
     h("span.grow", {}, label),
     page === "tasks" && waiting > 0 && h("span.count", { title: "Tasks that need approval" }, waiting),
+    page === "agents" && liveCount() > 0 && h("span.count.live", { title: "Tasks running or queued" }, liveCount()),
   );
 }
 

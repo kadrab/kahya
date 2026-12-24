@@ -23,7 +23,9 @@ export function connectLive(onChange) {
 function appendOutput(event) {
   const output = $(`pre[data-turn="${event.turn}"]`);
   if (!output) return;
-  const atEnd = output.scrollHeight - output.scrollTop - output.clientHeight < 40;
+  const tail = Number(output.dataset.tail); // a tile on the Agents page only shows the latest lines
+  const atEnd = tail || output.scrollHeight - output.scrollTop - output.clientHeight < 40;
   output.append(eventLine(event));
+  while (tail && output.childElementCount > tail) output.firstElementChild.remove();
   if (atEnd) output.scrollTop = output.scrollHeight;
 }

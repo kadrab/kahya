@@ -10,10 +10,14 @@ Each workspace has its own AI accounts and its own project folders, and the two 
 flowchart TB
     UI[Web UI] -->|JSON, WebSocket| HTTP[http]
     CLI[Your own CLI] -->|MCP with its own token| MCP[mcp]
+    CLI -->|a script, with the same token| CODE[codemode]
     COORD[Built-in coordinator container] -->|MCP, only during a reply| MCP
     HTTP --> SVC[services]
-    MCP --> SVC
+    MCP --> TOOLS[tools]
+    CODE --> TOOLS
+    TOOLS --> SVC
     SVC --> STORE[store: SQLite]
+    SVC --> AUDIT[store: audit log, its own SQLite file]
     SVC --> ENG[engines: CLI adapters]
     SVC --> RUN[runtime: Docker, git, project copies]
     RUN --> C1[Account container]
@@ -28,21 +32,24 @@ flowchart TB
 | `engines`  | One adapter per CLI: how to log in, run, parse output, read quota and connect over MCP |
 | `services` | Rules for workspaces, accounts, tasks, skills, connections and the coordinator         |
 | `store`    | SQLite access and versioned migrations                                                 |
-| `runtime`  | Containers, isolated git and project copies                                            |
-| `mcp`      | Tools offered to coordinators                                                          |
+| `runtime`  | Containers, isolated git, project copies, the script sandbox and the search model      |
+| `tools`    | What a coordinator can do, defined once                                                |
+| `mcp`      | The tools as MCP tools                                                                 |
+| `codemode` | The tools as a typed API that a script is written against                              |
+| `cli`      | The `kahya` command: run a script, open the window, install as an app                  |
 | `http`     | REST API, WebSockets, terminal and access checks                                       |
 | `public`   | Web UI in plain JavaScript modules, without a build step                               |
 
-The server runs directly on your computer and uses Node.js, Fastify, dockerode, the MCP SDK and SQLite.
+The server runs directly on your computer and uses Node.js, Fastify, dockerode, the MCP SDK, SQLite, QuickJS (as WebAssembly) and, optionally, transformers.js.
 
 ## Life of a task
 
-1. `TaskService.dispatch` resolves the workspace, project and account and rejects any mismatch.
+1. `TaskService.dispatch` resolves the workspace, project and account and rejects any mismatch. `SkillSelector` chooses the skills and the task gets a first name from its request.
 2. The task is queued. Each account runs one task at a time.
 3. `ProjectCopy` copies the project, including uncommitted changes, into the account's work folder.
-4. Selected skills are installed in the container and the CLI starts.
+4. The chosen skills are installed in the container and named in the request, a profile such as research adds its instructions, and the CLI starts.
 5. The adapter turns the output into common events, which are stored and streamed to the UI.
-6. The report is read and the diff is counted. Claude Code returns the report as fields that follow a schema; for other CLIs, and as a fallback, it is a labelled block at the end of the reply.
+6. The report is read and the diff is counted. The report's Title line becomes the name of the task. Claude Code returns the report as fields that follow a schema; for other CLIs, and as a fallback, it is a labelled block at the end of the reply.
 7. The user applies or dismisses the changes. Applying patches the original folder and does not commit.
 
 A follow-up goes to the same account, the same session and the same copy. If the CLI reported no session, the earlier requests and reports are sent along. When a limit is reached, the task stops with the status "Limit reached"; it is never moved. Changes left by a task that stopped early still wait for approval. When the server stops, it stops running tasks as well.
@@ -168,19 +175,63 @@ It runs in a container without project folders and can only use the MCP tools, o
 
 Because such work leads to new reports, a chain could go on without the user. Every turn therefore stores the chat message it goes back to (`turns.request_id`). One reply can start 8 tasks and one message 20 runs in total, counted in the database, so a restart does not reset it. After that the coordinator has to ask the user.
 
-### MCP tools
+### Tools
 
-| Tool                                                            | Purpose                                                |
-| --------------------------------------------------------------- | ------------------------------------------------------ |
-| `list_workspaces`                                               | Workspaces, projects, accounts, load, quota and skills |
-| `dispatch(workspace, project, account, prompt, skills, reason)` | Send a task                                            |
-| `continue_task(task_id, prompt)`                                | Follow up in the same session                          |
-| `review_task(task_id, account)`                                 | Have another account of the workspace review changes   |
-| `recent_tasks(workspace)`                                       | Latest tasks and their reports                         |
-| `get_task(task_id, wait_seconds)`                               | Status and report; external CLIs only                  |
-| `cancel_task(task_id)`                                          | Stop a task; external CLIs only                        |
+Defined once in `src/tools`, each bound to the `Caller` it is created for.
+
+| Tool                                                                     | Purpose                                                |
+| ------------------------------------------------------------------------ | ------------------------------------------------------ |
+| `list_workspaces`                                                        | Workspaces, projects, accounts, load, quota and skills |
+| `dispatch(workspace, project, account, prompt, profile, skills, reason)` | Send a task                                            |
+| `continue_task(task_id, prompt)`                                         | Follow up in the same session                          |
+| `review_task(task_id, account)`                                          | Have another account of the workspace review changes   |
+| `recent_tasks(workspace)`                                                | Latest tasks and their reports                         |
+| `get_task(task_id, wait_seconds)`                                        | Status and report; external CLIs only                  |
+| `wait_for_tasks(task_ids, wait_seconds)`                                 | The same for several tasks at once; external CLIs only |
+| `running_tasks`                                                          | What runs or waits right now; external CLIs only       |
+| `cancel_task(task_id)`                                                   | Stop a task; external CLIs only                        |
+| `search_history(query)`, `list_chats`, `get_chat(chat_id)`               | Read the audit log; external CLIs only                 |
 
 There is deliberately no tool to apply changes. That approval stays in the web UI.
+
+### Code mode
+
+Over MCP a model calls one tool per step and reads every result. In code mode it gets the same tools as a TypeScript declaration (`GET /code/api`, about a thousand tokens) and writes one script per request (`POST /code`). The idea and the wording of the instructions follow Cloudflare's Code Mode.
+
+```mermaid
+sequenceDiagram
+    participant C as Your CLI
+    participant K as kahya command
+    participant S as Kahya server
+    participant Q as Sandbox
+    C->>K: kahya run, script on standard input
+    K->>S: POST /code with the token of the connection
+    S->>Q: Run the script with the tools of this caller
+    Q->>S: kahya.dispatch(...), kahya.waitForTasks(...)
+    S-->>K: result, logs, error
+    K-->>C: JSON
+```
+
+- **Isolation.** `CodeSandbox` runs each script in a thread of its own, inside a QuickJS interpreter compiled to WebAssembly with a memory limit. There is no file system, network, timer or Node.js object inside; `node:vm` is not used because it is not a security boundary.
+- **Time.** A script may compute for five seconds in total; waiting for agents does not count. One that loops is interrupted, and because it runs in its own thread the server keeps answering meanwhile. When the overall time is up the thread is ended, whatever the script is doing.
+- **Permissions.** The only things a script can reach are functions made from the tools, and each of those belongs to the caller of the request. A script can therefore do exactly what its connection could do over MCP, and its input is validated the same way. Nothing a script contains can widen that.
+- **Results.** The return value and what was written with `console.log` come back, cut to about 6,000 tokens. A script may run for 110 seconds, or up to 590 when asked.
+- **Connection.** `ClientService` writes the token to `connections/<id>/connection.json`, a launcher next to it, and a skill into the CLI's own skill folder. The skill names the launcher and holds neither the token nor the API, so it does not go stale. Disconnecting removes all three.
+
+## Audit log
+
+`AuditLog` listens to `task-queued`, `task-finished` and `chat-message` and writes what was said to `audit.db`, a database of its own so that it never waits for the working one.
+
+- **What is kept.** Requests with who sent them, replies and reports with which account wrote them, and errors. Code blocks are replaced by a note, and diffs, tool calls and logs are never written. Rows are only added.
+- **Chats.** A task is one chat; so is each conversation with the built-in coordinator. A chat carries the name of its task.
+- **Search.** Every message gets a vector from the `Embedder`, in the background. A search joins two rankings by reciprocal rank fusion: words (SQLite FTS5, without accents, long words by their start) and meaning (cosine similarity over the vectors, read straight from the table). The default embedder is a multilingual sentence model running locally through transformers.js; without it `NgramEmbedder` compares letter groups, which needs nothing but knows no meaning.
+- **Who reads it.** The user reads everything. A coordinator reads a chat only if it can see the workspace and reports are shared there (`Caller.canReadChats`); chats with the built-in coordinator are for the user alone.
+
+## Skills and profiles
+
+`SkillSelector` puts together the skills of a task from three sources: what the sender named, skills marked `kahya-auto` for this kind of task (`software-architecture` and `static-analysis` for every task in a project), and skills whose description or trigger words appear in the request. The marks live under `metadata` in a skill's front matter, which CLIs pass over.
+
+A profile (`agent-profiles.js`) is a predefined agent: instructions that are written into the request, so that every CLI receives them, and a few facts such as whether it needs a project. `research` is the first one.
 
 ## Adding a CLI
 
@@ -194,3 +245,7 @@ Users can define a simple CLI in the UI. For full support, add an adapter in `sr
 - Only Claude Code and Codex say when a limit resets; other accounts are tried again after 30 minutes.
 - If the project changed in a conflicting way, the patch is rejected as a whole and there is no assisted merge.
 - Old copies and idle containers are not cleaned up, and accounts and workspaces cannot be deleted in the UI.
+- The search by meaning compares a query with every stored vector. That takes milliseconds for tens of thousands of messages; far beyond that it needs an index.
+- The audit log has no retention setting, and what an agent says outside a code block is kept even if it quotes code.
+- Skills are matched by words, in English and Turkish. A request in another language only gets the skills that belong to every task of its kind.
+- Installing as an app is only implemented for macOS.

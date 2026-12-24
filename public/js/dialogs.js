@@ -162,9 +162,21 @@ export const newProject = (w) =>
   );
 
 /** The project's name, the commands Kahya runs itself in each copy, and what a copy contains. */
-export function editProject(project) {
+export async function editProject(project) {
   const history = input({ type: "checkbox" });
   history.checked = !!project.copy_history;
+  const suggested = await api(`/projects/${project.id}/suggestions`).catch(() => ({}));
+  const setup = input({ value: project.setup_command, placeholder: suggested.setup || "npm ci" });
+  const check = input({ value: project.check_command, placeholder: suggested.check || "npm test" });
+  /** Found in the project's own files; the user decides whether Kahya runs it. */
+  const offer = (field, command) =>
+    command &&
+    command !== field.value && [
+      " This project suggests ",
+      h("code", {}, command),
+      " ",
+      h("button.link", { type: "button", onclick: () => (field.value = command) }, "Use it"),
+    ];
   form(
     `${project.name} settings`,
     [
@@ -177,14 +189,17 @@ export function editProject(project) {
       [
         "setup_command",
         "Prepare the copy",
-        input({ value: project.setup_command, placeholder: "npm ci" }),
-        "Runs once before the agent starts. If it fails, the task stops.",
+        setup,
+        ["Runs once before the agent starts. If it fails, the task stops.", offer(setup, suggested.setup)],
       ],
       [
         "check_command",
         "Check the changes",
-        input({ value: project.check_command, placeholder: "npm test" }),
-        "Runs after the agent when files changed. You see the result next to its report. Files it leaves behind count as changes unless git ignores them.",
+        check,
+        [
+          "Runs after the agent when files changed: put the linters, the type checker and the tests here. You see the result next to the agent's report.",
+          offer(check, suggested.check),
+        ],
       ],
       [
         "copy_history",
@@ -249,6 +264,15 @@ export function newClient() {
     "Connect a CLI",
     [
       ["engine", "CLI", select(engines.map(engineOption)), "Must be installed and signed in on this computer."],
+      [
+        "mode",
+        "How it connects",
+        select([
+          ["code", "Code mode: a skill that works in every folder"],
+          ["mcp", "MCP: a folder where it can only delegate"],
+        ]),
+        "Code mode adds a skill named kahya to the CLI's own skills. The CLI then writes one short script per request instead of calling a tool for every step.",
+      ],
       ["name", "Connection name", input({ placeholder: "Main Claude" }), "Shows who sent a task."],
       [
         "workspace_id",

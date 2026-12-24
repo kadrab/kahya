@@ -1,7 +1,9 @@
 import { secretsEqual } from "../config.js";
 import { handleMcpRequest } from "../mcp/server.js";
-import { delegationTools, followUpTools } from "../mcp/tools.js";
+import { clientTools, coordinatorTools } from "../tools/index.js";
 import { CLIENT_INSTRUCTIONS } from "../services/prompts.js";
+
+const MAX_WAIT_SECONDS = 45; // must stay below the default 60 second tool timeout of CLIs
 
 /** The built-in coordinator and the user's own CLIs use the same address with different tokens. */
 export function mcpRoute(app, services) {
@@ -10,12 +12,12 @@ export function mcpRoute(app, services) {
   const resolveSession = (token) => {
     if (secretsEqual(token, config.coordinatorToken)) {
       const caller = coordinator.currentTurn;
-      return caller && { tools: delegationTools(services, caller) };
+      return caller && { tools: coordinatorTools(services, caller) };
     }
     const caller = clients.authenticate(token);
     return (
       caller && {
-        tools: [...delegationTools(services, caller), ...followUpTools(services, caller)],
+        tools: clientTools(services, caller, { maxWaitSeconds: MAX_WAIT_SECONDS }),
         instructions: CLIENT_INSTRUCTIONS,
       }
     );

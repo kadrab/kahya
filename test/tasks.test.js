@@ -204,7 +204,7 @@ test("a request that starts with a hyphen does not look like an option", async (
   const { id } = kahya.taskService.dispatch({ workspace: "workspace-1", prompt: "- fix the login" });
   await finished(kahya, id);
   assert.match(kahya.runtime.calls[0].prompt, /^\n- fix the login/);
-  assert.equal(kahya.taskService.get(id).title, "- fix the login");
+  assert.equal(kahya.taskService.get(id).title, "Fix the login");
 });
 
 test("stopping the server stops running work and leaves queued work for the next start", async () => {

@@ -5,6 +5,7 @@ import fastifyStatic from "@fastify/static";
 import websocket from "@fastify/websocket";
 import { protectUi } from "./access.js";
 import { apiRoutes } from "./api-routes.js";
+import { codeRoute } from "./code-route.js";
 import { mcpRoute } from "./mcp-route.js";
 import { socketRoutes } from "./socket-routes.js";
 
@@ -29,5 +30,6 @@ export async function createApp(services) {
   apiRoutes(app, services);
   socketRoutes(app, services);
   mcpRoute(app, services);
+  codeRoute(app, services);
   return app;
 }

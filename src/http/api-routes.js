@@ -1,8 +1,12 @@
 import { UserError } from "../errors.js";
+import { agentProfiles } from "../services/agent-profiles.js";
+import { userCaller } from "../services/callers.js";
 import { SHARED_SCOPE } from "../services/skill-library.js";
 import { diffView } from "./diff-view.js";
 
 const parseOrNull = (text) => text && JSON.parse(text);
+const HISTORY_CHATS = 300;
+const HISTORY_RESULTS = 30;
 
 /** JSON endpoints for the UI. No business rules here, only calls to services. */
 export function apiRoutes(app, services) {
@@ -11,6 +15,7 @@ export function apiRoutes(app, services) {
   accountRoutes(app, services);
   taskRoutes(app, services);
   chatRoutes(app, services);
+  historyRoutes(app, services);
   clientRoutes(app, services);
 }
 
@@ -31,6 +36,7 @@ function registryRoutes(app, { registry, engines, skills, bus, ...services }) {
     "/api/projects/:id",
     done(({ params, body }) => registry.updateProject(params.id, body)),
   );
+  app.get("/api/projects/:id/suggestions", async ({ params }) => registry.suggestedCommands(Number(params.id)));
   app.delete(
     "/api/projects/:id",
     done(({ params }) => registry.removeProject(params.id)),
@@ -85,8 +91,9 @@ function accountRoutes(app, { registry, accounts, limits, runtime, runner, bus }
   app.get("/api/accounts/:id/models", async ({ params }) => accounts.models(params.id));
 }
 
-function taskRoutes(app, { tasks, taskService, runner }) {
+function taskRoutes(app, { tasks, taskService, runner, fleet }) {
   app.get("/api/tasks", async ({ query }) => tasks.list(query));
+  app.get("/api/fleet", async () => fleet.describe());
   app.post("/api/tasks", async ({ body }) => taskService.dispatch(body));
   app.get("/api/tasks/:id", async ({ params }) => ({
     ...taskService.get(params.id),
@@ -129,6 +136,18 @@ function chatRoutes(app, { chat, coordinator }) {
   );
 }
 
+/** The audit log, as the user sees it: every chat. */
+function historyRoutes(app, { audit }) {
+  app.get("/api/history", async ({ query }) =>
+    query.q?.trim() ? audit.search(query.q, userCaller, HISTORY_RESULTS) : audit.chats(userCaller, HISTORY_CHATS),
+  );
+  app.get("/api/history/:id", async ({ params }) => {
+    const chat = audit.chat(Number(params.id), userCaller);
+    if (!chat) throw new UserError("Chat not found", 404);
+    return chat;
+  });
+}
+
 function clientRoutes(app, { clients }) {
   app.post("/api/clients", async ({ body }) => clients.create(body));
   app.delete(
@@ -137,7 +156,9 @@ function clientRoutes(app, { clients }) {
   );
 }
 
-async function describeState({ registry, engines, skills, tasks, runner, runtime, coordinator, clients }) {
+const NAV_CHATS = 8;
+
+async function describeState({ registry, engines, skills, tasks, runner, runtime, coordinator, clients, audit }) {
   const accounts = registry.accounts().map(async (account) => ({
     ...account,
     auth: parseOrNull(account.auth),
@@ -154,6 +175,8 @@ async function describeState({ registry, engines, skills, tasks, runner, runtime
     removedProjects: registry.removedProjects(),
     skills: skills.all(),
     clients: clients.list(),
+    profiles: agentProfiles.map(({ id, name, description }) => ({ id, name, description })),
+    chats: audit.chats(userCaller, NAV_CHATS),
     open: tasks.open(),
     coordBusy: !!coordinator.currentTurn,
   };
@@ -166,5 +189,6 @@ const describeEngine = (engine) => ({
   experimental: !!engine.experimental,
   supportsLocalModel: !!engine.supportsLocalModel,
   canCoordinate: !!engine.coordinator,
+  skillsDir: engine.skillsDir,
   clientGuard: engine.client?.guard || null,
 });

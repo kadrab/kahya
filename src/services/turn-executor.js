@@ -1,6 +1,14 @@
 import { UserError } from "../errors.js";
 import { isLive } from "../store/task-store.js";
-import { REPORT_SCHEMA, asArgument, withEarlierRequests, withReportRequest } from "./prompts.js";
+import { findProfile } from "./agent-profiles.js";
+import {
+  REPORT_SCHEMA,
+  asArgument,
+  withEarlierRequests,
+  withProfile,
+  withReportRequest,
+  withSkills,
+} from "./prompts.js";
 
 const MAX_MINUTES = 60;
 const STOPPED = { status: "cancelled", output: "", error: "" };
@@ -80,8 +88,8 @@ export class TurnExecutor {
 
   #promptFor(turn, task) {
     const earlier = task.session ? [] : this.#tasks.turns(task.id).filter((other) => other.id < turn.id);
-    const request = withEarlierRequests(turn.prompt, earlier);
-    return asArgument(withReportRequest(request, { inCopy: !!task.project_id }));
+    const request = withProfile(withEarlierRequests(turn.prompt, earlier), findProfile(task.profile));
+    return asArgument(withReportRequest(withSkills(request, task.skills), { inCopy: !!task.project_id }));
   }
 
   #record(turn, event) {

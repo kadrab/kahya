@@ -52,11 +52,26 @@ function clientCard(client) {
       ),
       h("button", { onclick: act(() => revoke(client)) }, "Disconnect"),
     ),
-    h("p", {}, "Run this in a terminal. On first start, trust the folder and approve the kahya server."),
-    commandLine(client.command),
-    h("p.mute", {}, GUARDS[engine.clientGuard]),
+    client.mode === "code" ? codeModeUse(client, engine, area) : mcpUse(client, engine),
   );
 }
+
+const mcpUse = (client, engine) => [
+  h("p", {}, "Run this in a terminal. On first start, trust the folder and approve the kahya server."),
+  commandLine(client.command),
+  h("p.mute", {}, GUARDS[engine.clientGuard]),
+];
+
+const codeModeUse = (client, engine, area) => [
+  h(
+    "p",
+    {},
+    `Start ${engine.name} in any folder and ask for what you want done, for example: “Have the ${area?.name || "Workspace 1"} agents fix the failing tests and report back.”`,
+  ),
+  h("p.mute", {}, "The skill is here: ", h("code", {}, client.skill_path)),
+  h("p.mute", {}, "To check the connection, this prints the API it uses:"),
+  commandLine(client.command),
+];
 
 const commandLine = (command) =>
   h(".command", {}, h("code", {}, command), h("button", { onclick: act(() => copy(command)) }, "Copy"));

@@ -4,8 +4,11 @@ import { migrations } from "./migrations.js";
 /** Thin layer over better-sqlite3: query shortcuts and versioned schema migrations. */
 export class Database {
   #db;
+  #schema;
 
-  constructor(file) {
+  /** `schema` is the list of versions of this file's tables; the audit log has its own. */
+  constructor(file, schema = migrations) {
+    this.#schema = schema;
     this.#db = new Sqlite(file);
     this.#db.pragma("journal_mode = WAL");
     this.#db.pragma("foreign_keys = OFF"); // a migration may rebuild a table that others refer to
@@ -35,7 +38,7 @@ export class Database {
 
   #migrate() {
     const current = this.#db.pragma("user_version", { simple: true });
-    migrations.slice(current).forEach((sql, i) =>
+    this.#schema.slice(current).forEach((sql, i) =>
       this.transaction(() => {
         this.#db.exec(sql);
         if (this.#db.pragma("foreign_key_check").length) throw new Error("The database update left broken references");

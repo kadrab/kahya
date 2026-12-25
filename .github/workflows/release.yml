@@ -10,7 +10,26 @@ permissions:
   contents: write
 
 jobs:
+  # The three builds run side by side. Each would create a release of its own if none existed, so
+  # the one draft they all upload to is made first, after the tests.
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Create the draft release
+        run: gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --title "${TAG#v}" --notes ""
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+
   build:
+    needs: draft
     strategy:
       fail-fast: false
       matrix:
@@ -23,8 +42,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
-        if: matrix.os == 'ubuntu-latest'
       - run: npx electron-builder --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

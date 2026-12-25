@@ -159,7 +159,8 @@ test("the command line asks for a board, waits for the owner and then works with
     env,
     out: (line) => lines.push(line),
   });
-  const request = await eventually(() => kahya.guests.pending()[0]);
+  // The request is stored before its answer reaches the command line, so wait for the printed line too.
+  const request = await eventually(() => lines.length > 0 && kahya.guests.pending()[0]);
   assert.match(lines[0], new RegExp(`Code: ${request.code}\\.`));
   kahya.guests.grant(request.id, { workspace_id: "workspace-1", access: "read" });
   assert.equal(await joining, 0);

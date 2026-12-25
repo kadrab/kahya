@@ -126,10 +126,19 @@ export function toneOf(accountId) {
   }`;
 }
 
+const initialOf = (name) =>
+  (
+    String(name || "?")
+      .trim()
+      .split(/\s+/)
+      .at(-1)[0] || "?"
+  ).toUpperCase();
+
 /** The mark of a speaker: the user, the coordinator, or an account. `data-tone` names its colour. */
 export function face(kind, account) {
   const tone = kind === "you" ? "tone-you" : kind === "coordinator" ? "tone-coord" : toneOf(account.id);
-  const letter = kind === "you" ? "Y" : kind === "coordinator" ? "C" : (account.name || "?").trim()[0].toUpperCase();
+  // Accounts are often named alike ("Agent A", "Agent B"), so the last word tells them apart.
+  const letter = kind === "you" ? "Y" : kind === "coordinator" ? "C" : initialOf(account.name);
   return h(`span.speaker.${tone}`, { "data-tone": tone, "aria-hidden": "true" }, letter);
 }
 

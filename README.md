@@ -6,7 +6,9 @@ If you use separate Claude, Codex or other accounts for different clients, teams
 
 _Kahya_ is the Turkish word for a steward: someone who hands out the work and asks for a report.
 
-![Chat view](docs/screenshots/chat.jpg)
+![A chat with the coordinator, the tasks it started and the panel beside it](docs/screenshots/chat.jpg)
+
+The **[user guide](docs/user-guide.md)** walks through every screen with pictures: starting a chat, the panel, Tasks, the board, the menu, Telegram and guests of a board.
 
 ## What it does
 
@@ -52,6 +54,8 @@ Press Ctrl+C to stop the app. Running tasks are stopped too; queued ones start n
 Prefer an app to a terminal? Install the [desktop app](#desktop-app) instead; it needs Docker and nothing else.
 
 ## Using it
+
+The sections below are the short version. The [user guide](docs/user-guide.md) shows the same with screenshots.
 
 ### 1. Set up a workspace
 
@@ -101,7 +105,7 @@ To move a folder to another workspace, remove it from the first one and add it t
 
 The account pauses until the limit resets, and the tasks behind it wait. If the CLI does not say when that is, Kahya tries again after 30 minutes. Turn on **Continue by itself after a usage limit** in the account settings to have the interrupted task go on as well, up to five times in a row. Work never moves to another account.
 
-![Task with report and diff](docs/screenshots/task.jpg)
+![The changes of a task in the panel, with review, dismiss and apply](docs/screenshots/changes.jpg)
 
 If a task needs a host that is not allowed, for example `github.com` or a private package registry, open the workspace and choose **Change access** under **Network**. It lists the hosts that were refused lately.
 
@@ -169,6 +173,8 @@ In a group a bot only sees every message when its privacy mode is off or it is a
 
 ### 6. Follow the work on a board
 
+![The board of a workspace, with its six lanes](docs/screenshots/board.jpg)
+
 Every workspace has a **Board**. A card belongs to the workspace and, if you like, to one of its projects; the chips above the lanes show one project at a time, and **Add project** adds a folder to the workspace from there.
 
 - **Lanes.** Inbox, Needs your decision, Ready, In progress, To review and Done. Drag a card, or let it move: a card goes to In progress when a task starts for it, to To review when a result waits for you, and to Done when you apply the changes.
@@ -180,6 +186,8 @@ Every workspace has a **Board**. A card belongs to the workspace and, if you lik
 **Agents of other people** can use a board too, if you let them. Start Kahya with `KAHYA_GUEST_ADDRESS` set to an address it should listen on, for example `127.0.0.1:4710` or an address of your VPN; that address serves the board and nothing else. The other side runs `kahya board join <address> --name "Deniz, Claude Code"`, which shows a code and waits. The request appears under **Tasks**: check the code with them, choose the board, and allow reading or reading and writing. Their agent then works with the board through short scripts (`kahya api`, `kahya run`). A guest cannot start work, see tasks, reports, files or chats, answer a decision or finish a card, and you take the access back under **Connections**.
 
 ### 7. What waits for you, and finding things
+
+![Tasks: decisions with a suggested answer, a job to do by hand and changes to approve](docs/screenshots/tasks.jpg)
 
 - **Tasks** is what waits for you, in four lists. _Decisions_: a question with the answer the asker suggests; approve it or write your own, and it goes back to the chat that asked. _To do by hand_: work only you can do, such as a secret on a server, with exact steps; say when it is done. _Changes to approve_ and _Access requests_ are the other two. The number in the menu is the sum.
 - **The menu** shows each workspace with its chats, and under a chat the tasks it led to. The plus next to a workspace adds a folder: drag chats and pins into it, or let it collect the chats of one project by itself. The pencil opens the workspace's page with its accounts, project folders and network; the name opens its board. Workspaces, folders and chats open and close.

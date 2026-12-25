@@ -145,7 +145,7 @@ strong[class^=tone-] { color: var(--tone); }
 .chip { display: inline-flex; align-items: center; gap: 8px; border-radius: 20px; padding: 4px 13px; font-size: 14px; }
 .chip[aria-pressed=true] { background: color-mix(in srgb, var(--c) 18%, var(--surface)); border-color: var(--c); }
 .composer-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.composer-foot select { width: auto; max-width: 180px; padding-block: 5px; font-size: 14px; }
+.composer-foot select { width: auto; max-width: 260px; padding-block: 5px; font-size: 14px; }
 .rail { overflow: auto; padding: 28px 20px; border-left: 1px solid var(--line); }
 .rail-tools { display: flex; justify-content: flex-end; margin: -18px -10px 4px; }
 .rail section + section { margin-top: 30px; } .rail h2 { margin-bottom: 10px; }
@@ -179,7 +179,7 @@ pre .tool { color: var(--mute); }
 .changes details { border-top: 1px solid var(--line); padding: 9px 0; } .changes .file { color: var(--ink); font-weight: 500; margin: 0 12px 0 4px; overflow-wrap: anywhere; }
 summary .add { color: var(--ok); margin-right: 8px; } summary .del { color: var(--bad); }
 .diff span { display: block; min-height: 1.55em; } .diff .add { background: var(--add); } .diff .del { background: var(--del); }
-.approve { position: sticky; bottom: 0; display: flex; align-items: center; gap: 10px; padding: 14px 16px; margin: 8px 0; background: var(--surface); border: 1px solid var(--c); border-radius: 12px; box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 20%, transparent); } .approve p { flex: 1; }
+.approve { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 16px; margin: 8px 0; background: var(--surface); border: 1px solid var(--c); border-radius: 12px; box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 20%, transparent); } .approve p { flex: 1 1 220px; }
 .follow { display: flex; gap: 10px; align-items: flex-end; padding: 16px 0 28px; }
 
 /* Workspace and skill pages */

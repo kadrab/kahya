@@ -11,21 +11,23 @@ _Kahya_ is the Turkish word for a steward: someone who hands out the work and as
 ## What it does
 
 - **Hard separation.** Accounts never do work for another workspace, not even when a usage limit is reached. The server and the database enforce this, not a prompt.
+- **Chats that stay in their workspace.** Every conversation is a chat of its own, with its own memory and the tasks it led to under it. From its first task on it belongs to one workspace.
+- **A coordinator that splits the work.** Name a workspace and a project, and the built-in coordinator divides the request among the accounts there, has a second account review the changes and sums up.
+- **A panel beside every chat.** Open what you need as a tab and close it again: the changes of a task, its files, a terminal in its container, and what runs in the background.
+- **One place for what waits for you.** Decisions with a suggested answer, jobs only you can do by hand, changes to approve and requests for access, all under Tasks.
+- **A board per workspace.** Cards for the projects of a workspace, in six lanes from inbox to done. A card follows the task that works on it, and what only you can decide waits in a lane of its own until you answer.
+- **Boards for other people's agents.** An agent of someone else asks, you allow reading or writing for one board, and it works with that board through short scripts. It reaches nothing else.
+- **Follows a Telegram chat.** The built-in coordinator can listen to a channel or group through a bot, answer there and hand what is asked to the agents of one workspace. You decide per person who is heard and who may ask for work, and the whole chat is kept in Kahya.
 - **Drive it from your own CLI.** Claude Code, Codex, OpenCode, Kimi or Grok become the coordinator: they hand work to the agents from any folder and Kahya only carries it out. With scripting the CLI writes one short script per request instead of one tool call per step.
 - **Many agents at once.** The Agents page shows every account live: what it runs, what waits behind it, with a stop button on each.
 - **Your subscriptions.** You sign in through each CLI's own login screen. Kahya never asks for an API key and never reads the credentials.
 - **Limited network.** Containers only reach their AI provider, package registries and hosts you allow.
 - **Safe changes.** Agents work on a copy. You review the diff, apply it yourself and can undo it; nothing is committed for you.
 - **Independent checks.** Kahya can run your test command after the agent, and a second account can review the changes.
-- **Full history.** Every prompt, output, report, token count and diff is kept on your computer.
-- **An audit log you can search by meaning.** What was asked and what was answered is kept as named chats, without the code, in a database of its own. Ask in any language when something was done and which agent did it.
+- **Full history, searched by meaning.** Every prompt, output, report, token count and diff is kept on your computer. What was asked and answered is also kept without the code, and the search in the menu finds it in any language.
 - **Skills, chosen for you.** Reusable instructions, picked from the request without you naming them. Every coding task gets the architecture and static analysis skills.
-- **Follows a Telegram chat.** The built-in coordinator can listen to a channel or group through a bot, answer there and hand what is asked to the agents of one workspace. You decide per person who is heard and who may ask for work, and the whole chat is kept in Kahya.
-- **Chats that stay in their workspace.** Every conversation is a chat of its own with the tasks it led to under it, and a panel beside it for their changes, files, a terminal and what runs in the background.
-- **One place for what waits for you.** Decisions with a suggested answer, jobs only you can do by hand, changes to approve and requests for access.
-- **A desktop app** for macOS, Windows and Linux that updates itself from the releases.
-- **A board per workspace.** Cards for the projects of a workspace, in six lanes from inbox to done. The coordinator adds what is asked in a chat, a card follows the task that works on it, and what only you can decide waits in a lane of its own until you answer.
 - **A research agent.** A predefined agent that plans, searches, verifies and writes a cited answer on its own.
+- **A desktop app** for macOS, Windows and Linux that offers its own updates. On a narrow screen, such as a phone, the same pages rearrange themselves.
 
 ## Quick start
 
@@ -47,11 +49,13 @@ Both install the dependencies, build the agent image if it is missing and start 
 
 Press Ctrl+C to stop the app. Running tasks are stopped too; queued ones start next time. `make down` stops the containers and keeps the logins.
 
+Prefer an app to a terminal? Install the [desktop app](#desktop-app) instead; it needs Docker and nothing else.
+
 ## Using it
 
 ### 1. Set up a workspace
 
-The Chat page walks you through it:
+**New chat** walks you through it:
 
 1. **Create a workspace**, for example `Workspace 1`. Topic hints help a coordinator recognise what belongs there.
 2. **Add a folder.** Only accounts in this workspace will see it.
@@ -231,11 +235,12 @@ flowchart LR
     end
 ```
 
-1. A task arrives from the UI, your CLI or the built-in coordinator.
+1. A task arrives from one of your chats, your CLI, the built-in coordinator, a card on the board or a Telegram chat that is followed.
 2. The server checks that the account and the project belong to the same workspace.
 3. The project is copied and only that copy is mounted into the account's container.
 4. The CLI runs in the container. Its output is streamed to the UI and reduced to a short report.
-5. You review the diff and apply it to the original folder.
+5. The report goes back to the chat the task came from, and its card on the board moves along.
+6. You review the diff and apply it to the original folder.
 
 [docs/architecture.md](docs/architecture.md) covers the components, the tools and the isolation model. [docs/scripting.md](docs/scripting.md) covers how a CLI of your own drives Kahya with scripts.
 
@@ -247,17 +252,27 @@ flowchart LR
 - An agent can read the login data in its own container. Do not run repositories you do not trust.
 - In a git repository or a subfolder of one, ignored files and untracked `.env` files are not copied. Without git, everything except `.env`, `node_modules` and virtual environments is copied. Other secret files are copied unless git ignores them.
 - A coordinator sees what you write to it, task titles and reports. If you turn off report sharing in the workspace settings, it only sees the status of tasks there. It can still read the board of a workspace it has access to; a card shows the status of its tasks, not their reports.
+- A chat belongs to one workspace from its first task on. Until then a chat with the coordinator has none, so start it with a workspace when what you write should not sit next to a question about another one.
+- The address for guests of the boards is off unless you set it. It serves one thing, asking for a board and using it, and a guest cannot start work, read a task, a report, a file or a chat, or answer a decision. It speaks plain HTTP: beyond your own computer, put it behind a VPN or a tunnel that encrypts. What a guest writes on a card is data for your coordinator, not an instruction.
+- The terminal in the panel is a shell in the account's container, with that workspace's network limits and the login data of that account in reach. What you type there is not recorded. Files in the panel are read only, and a link that an agent left in its copy is not followed out of it.
+- The desktop app downloads updates from this project's GitHub releases, and only when you say so. Its macOS build is not signed yet.
 - The search model runs on your computer; nothing you search or store is sent anywhere. It is downloaded once from huggingface.co, about 120 MB. Without it the search still works, by matching letters.
 - The audit log (`~/.kahya/audit.db`) only grows. It keeps requests, replies and reports; code blocks are cut out and diffs are never written to it.
 - Use every account within the terms of its provider and its owner. Kahya is not a way around usage limits and does not switch accounts for you.
 
 ## Project status
 
-Early version, developed on macOS with Docker Desktop. The whole flow is covered by automated tests and was tried in Docker with OpenCode and a scripted model. The MCP connection was checked with all five CLIs, and each of them reaches its login screen through the network proxy. Runs with signed-in Claude, Codex, Grok and Kimi accounts, including the quota display, have not been verified yet; they may need hosts that are not on the built-in list. Linux and Windows are untested; on Linux, containers may not reach the MCP server or a local model on `127.0.0.1`.
+Early version, developed on macOS with Docker Desktop. The whole flow is covered by automated tests and was tried in Docker with OpenCode and a scripted model: a chat in which the coordinator hands out work, a task sent straight to an account with its changes, files, terminal and processes, and an agent of someone else using a board. The MCP connection was checked with all five CLIs, and each of them reaches its login screen through the network proxy. Runs with signed-in Claude, Codex, Grok and Kimi accounts, including the quota display, have not been verified yet; they may need hosts that are not on the built-in list. How well a real coordinator splits work and keeps a board has not been measured either.
+
+The desktop app was run from a checkout on macOS. Its installers and the update itself have not been run yet. Linux and Windows are untested as a whole; on Linux, containers may not reach the MCP server or a local model on `127.0.0.1`.
 
 ## Updating
 
-After changing the code or `image/Dockerfile`, for example to get newer CLIs, rebuild the image and restart Kahya:
+The desktop app offers a new version in its menu; see [Desktop app](#desktop-app).
+
+From a checkout, pull the new code and start Kahya again. The database is brought up to date by itself, and what was there before is kept: the single chat of an older version becomes one chat, and every earlier task gets a chat of its own.
+
+After a change to `image/Dockerfile`, for example to get newer CLIs, rebuild the image and restart Kahya:
 
 ```bash
 make image
@@ -279,7 +294,7 @@ Each account gets a new container from that image the next time it is used. Logi
 
 With make, use `make IMAGE=... PREFIX=...` for the last two.
 
-Logins live in Docker volumes named `kahya-home-<account>`. To remove everything, delete the containers, volumes and networks with the prefix and then `~/.kahya`.
+Logins live in Docker volumes named `kahya-home-<account>`. **Delete account** removes one account with its container, volume and copies. To remove everything, delete the containers, volumes and networks with the prefix and then `~/.kahya`.
 
 ## Development
 

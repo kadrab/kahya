@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { UserError } from "../errors.js";
+import { joinBoard } from "./board-guest.js";
 import { call, loadConnection } from "./connection.js";
 import { desktopApp, openWindow } from "./desktop-app.js";
 
@@ -12,6 +13,8 @@ const HELP = `Usage: kahya <command>
   api                   Print the API a coordinator script can use
   run [--seconds N] [file]
                         Run a coordinator script, from a file or standard input
+  board join <address> --name <who>
+                        Ask the owner of another Kahya for one of its boards
 `;
 
 /** @returns {Promise<number>} The exit code. */
@@ -37,6 +40,10 @@ const COMMANDS = {
   open: (args, { env, out }) => openWindow(env, out),
   install: (args, { env, out }) => desktopApp(env).install(out),
   uninstall: (args, { env, out }) => desktopApp(env).uninstall(out),
+  board: ([action, ...rest], { env, out }) => {
+    if (action !== "join") throw new UserError('Use "kahya board join <address> --name <who>".');
+    return joinBoard(rest, { env, out });
+  },
   api: async (args, { env, out }) => {
     const { text } = await answerOf(loadConnection(env), { method: "GET", pathname: "/script/api" });
     out(text);

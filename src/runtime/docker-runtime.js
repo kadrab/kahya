@@ -32,7 +32,9 @@ const WRITE_FILE = 'mkdir -p "$(dirname "$HOME/$1")" && printf %s "$2" > "$HOME/
 function connect() {
   if (process.env.DOCKER_HOST) return new Docker();
   const candidates = ["/var/run/docker.sock", path.join(os.homedir(), ".docker/run/docker.sock")];
-  return new Docker({ socketPath: candidates.find((file) => fs.existsSync(file)) });
+  const socketPath = candidates.find((file) => fs.existsSync(file));
+  // Without a socket file, as on Windows, the library's own default applies: the named pipe of Docker Desktop.
+  return socketPath ? new Docker({ socketPath }) : new Docker();
 }
 
 /**
@@ -98,6 +100,35 @@ export class DockerRuntime {
     fs.rmSync(this.#config.accountWorkDir(account), { recursive: true, force: true });
   }
 
+  /** Whether the image the containers are made from exists: "present", "missing", or "unknown" without Docker. */
+  async imageState() {
+    try {
+      return (await this.#imageId()) ? "present" : "missing";
+    } catch {
+      return "unknown";
+    }
+  }
+
+  /** Builds that image from the folder that ships with Kahya. `onLine` gets what Docker reports. */
+  async buildImage(onLine) {
+    const stream = await this.#docker
+      .buildImage({ context: this.#config.imageDir, src: ["Dockerfile"] }, { t: this.#config.image })
+      .catch((error) => {
+        throw new UserError(`Could not start the build. Is Docker running? ${error.message}`, 503);
+      });
+    await new Promise((resolve, reject) =>
+      this.#docker.modem.followProgress(
+        stream,
+        (error, events) => {
+          const failed = error || events.find((event) => event.error);
+          if (failed) reject(new UserError(`The image was not built: ${failed.error || failed.message}`));
+          else resolve();
+        },
+        (event) => event.stream && onLine(event.stream),
+      ),
+    );
+  }
+
   /** For a workspace whose last account is gone: its proxy and networks serve nobody. */
   async closeNetwork(workspaceId) {
     try {
@@ -137,7 +168,7 @@ export class DockerRuntime {
     await this.run(account, ["bash", "-c", KILL_GROUP, pidKey], { timeoutMs: 10_000 }).catch(() => {});
   }
 
-  async openTerminal(account, argv) {
+  async openTerminal(account, argv, cwd = "/work") {
     const container = await this.ensure(account);
     const exec = await container.exec({
       Cmd: argv,
@@ -145,7 +176,7 @@ export class DockerRuntime {
       AttachStdin: true,
       AttachStdout: true,
       AttachStderr: true,
-      WorkingDir: "/work",
+      WorkingDir: cwd,
       Env: ["TERM=xterm-256color", "LANG=C.UTF-8"],
     });
     const stream = await exec.start({ hijack: true, stdin: true, Tty: true });

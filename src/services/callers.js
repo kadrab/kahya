@@ -10,7 +10,8 @@ import { UserError } from "../errors.js";
  * @property {(workspaceId: string) => boolean} canSee
  * @property {(workspace: object|null) => boolean} canReadChats  What was said there; null is the chat with the built-in coordinator.
  * @property {(workspaceId: string) => void} authorizeStart  Throws UserError when not allowed.
- * @property {() => void} recordStart
+ * @property {(workspaceId: string) => void} recordStart  A task was started in that workspace.
+ * @property {number|null} threadId  The chat this work belongs to, if the caller speaks in one.
  * @property {string|null} channelId  The chat outside Kahya that this caller is answering, if any.
  * @property {(channel: object) => void} authorizePost  Writing in that chat; throws UserError when not allowed.
  * @property {() => void} recordPost
@@ -28,6 +29,7 @@ export const userCaller = Object.freeze({
   canReadChats: () => true,
   authorizeStart: () => {},
   recordStart: () => {},
+  threadId: null,
   channelId: null,
   authorizePost: () => {},
   recordPost: () => {},
@@ -40,6 +42,7 @@ export const userCaller = Object.freeze({
 export class ClientCaller {
   source = "client";
   requestId = null;
+  threadId = null;
   channelId = null;
   decides = false;
   #client;
@@ -79,6 +82,63 @@ export class ClientCaller {
   recordCard() {}
 }
 
+/**
+ * The agent of someone else, let in by the owner for the board of one workspace. It never starts
+ * work, never sees a task, a report or a chat, and never settles a decision. @implements {Caller}
+ */
+export class GuestCaller {
+  source = "guest";
+  clientId = null;
+  requestId = null;
+  threadId = null;
+  channelId = null;
+  decides = false;
+  #guest;
+
+  /** @param {{ id: number, name: string, workspace_id: string, access: "read"|"write" }} guest */
+  constructor(guest) {
+    this.#guest = guest;
+  }
+
+  /** The only workspace it was let into. */
+  get workspaceId() {
+    return this.#guest.workspace_id;
+  }
+
+  /** What its notes on a card are signed with. */
+  get author() {
+    return `guest:${this.#guest.name}`;
+  }
+
+  canSee(workspaceId) {
+    return workspaceId === this.#guest.workspace_id;
+  }
+
+  canReadChats() {
+    return false;
+  }
+
+  authorizeStart() {
+    throw new UserError("A guest of the board cannot start work", 403);
+  }
+
+  recordStart() {}
+
+  authorizePost() {
+    throw new UserError("A guest of the board cannot write in a chat", 403);
+  }
+
+  recordPost() {}
+
+  authorizeCard(workspaceId) {
+    if (!this.canSee(workspaceId)) throw new UserError("This board is not open to you", 403);
+    if (this.#guest.access !== "write")
+      throw new UserError("The owner allowed you to read this board, not to write on it", 403);
+  }
+
+  recordCard() {}
+}
+
 /** A coordinator reads what was said in a workspace only if it can see it and reports are shared there. */
 const sharesWith = (caller, workspace) => !!workspace && caller.canSee(workspace.id) && !!workspace.share_reports;
 
@@ -95,6 +155,9 @@ export const MAX_CARD_CHANGES_PER_TURN = 12;
  * A reply to a chat outside Kahya is bound to that chat: it starts work only in the chat's
  * workspace and within `budget`, and it writes nowhere else.
  *
+ * A reply in a chat that has no workspace yet takes the workspace of the first task it starts and
+ * stays there (`binds`), so one chat never mixes the work of two workspaces.
+ *
  * On a board it writes within the same workspaces, a limited number of times, and never settles
  * what waits for the owner. @implements {Caller}
  */
@@ -105,15 +168,26 @@ export class CoordinatorTurn {
   #onlyWorkspace;
   #startsLeft;
   #budget;
+  #binds;
   #starts = 0;
   #posts = 0;
   #cardChanges = 0;
 
   /** @param {object} options  `budget`: `{ left, reason }`, a further limit on starts set by where the message came from. */
-  constructor({ onlyWorkspace = null, requestId = null, startedBefore = 0, channelId = null, budget = null } = {}) {
+  constructor({
+    onlyWorkspace = null,
+    requestId = null,
+    startedBefore = 0,
+    channelId = null,
+    budget = null,
+    threadId = null,
+    binds = false,
+  } = {}) {
     this.#onlyWorkspace = onlyWorkspace;
+    this.#binds = binds;
     this.requestId = requestId;
     this.channelId = channelId;
+    this.threadId = threadId;
     this.#startsLeft = MAX_STARTS_PER_REQUEST - startedBefore;
     this.#budget = budget;
   }
@@ -139,8 +213,9 @@ export class CoordinatorTurn {
       throw new UserError(`One reply can start at most ${MAX_STARTS_PER_TURN} tasks`, 429);
   }
 
-  recordStart() {
+  recordStart(workspaceId) {
     this.#starts++;
+    if (this.#binds) this.#onlyWorkspace ??= workspaceId ?? null;
   }
 
   authorizePost(channel) {

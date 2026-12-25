@@ -97,6 +97,11 @@ function decision(card, area) {
     await send("ready");
     toast(heard ? "Decided. The coordinator goes on from here." : "Decided. The card is ready for work.");
   });
+  const approve = act(async () => {
+    field.value = card.suggestion;
+    await send("ready");
+    toast("Decided as suggested.");
+  });
   const decideAndAssign = act(async () => {
     await send("ready");
     assignCard({ ...card, stage: "ready" });
@@ -111,12 +116,14 @@ function decision(card, area) {
     {},
     h("h2", {}, "Waits for your decision"),
     h("p.asked", {}, card.question || "Nobody wrote a question. Say what should happen with it."),
+    card.suggestion && h("p", {}, `Suggested: ${card.suggestion}`),
     field,
     h("p.mute", {}, `Your answer is noted on the card and it moves on.${where}`),
     h(
       ".actions",
       {},
       h("button.quiet", { onclick: drop }, "Drop the card"),
+      card.suggestion && h("button", { onclick: approve }, "Approve the suggestion"),
       h("button", { onclick: decideAndAssign }, "Decide and assign"),
       h("button.main", { onclick: decide }, "Decide"),
     ),

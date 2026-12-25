@@ -1,0 +1,46 @@
+# Desktop app
+
+Kahya also runs as a desktop app on macOS, Windows and Linux. The app is a window around the same server the command line starts; it adds no features of its own apart from keeping itself up to date.
+
+## How it is put together
+
+| File                   | Job                                                                                    |
+| ---------------------- | -------------------------------------------------------------------------------------- |
+| `desktop/main.js`      | Starts the server, opens the window, stops the server when the app quits               |
+| `desktop/updates.js`   | Looks for a new release, downloads and installs it when the user says so               |
+| `desktop/preload.cjs`  | Gives the page a few named calls for updates, and nothing else of Electron             |
+| `public/js/desktop.js` | The line at the foot of the menu that shows the version and the next step of an update |
+| `src/server.js`        | Builds and starts Kahya; used by `src/main.js` and so by the app                       |
+
+- **The server is a process of its own.** The app starts `src/main.js` and waits until it answers. In the packaged app it runs on the app's own Node, for which the database module is built when the app is packaged; from a checkout (`npm run desktop`) it runs on the Node of the machine. If a Kahya already answers on the port, the app only opens its window.
+- **The same data.** The app reads the same environment variables and uses `~/.kahya` like the command line, so both show the same workspaces.
+- **Quitting** asks the server to stop, which ends running tasks properly, and waits for it.
+- **The agent image** cannot be built with `make` from an app, so the page offers to build it when it is missing (`AgentImage`, `POST /api/image/build`).
+- **Only Kahya's page** is shown in the window. Any other link opens in the browser.
+
+The app needs Docker, and `git` for projects that are git repositories, as the command line does.
+
+## Updates
+
+The app asks the project's GitHub releases for a newer version when it starts and every six hours (`electron-updater`). The page shows each step and the user takes it: **Download**, then **Restart to update**. From a checkout there is nothing to update; `git pull` is the update.
+
+| System  | Installer                  | Updates itself              |
+| ------- | -------------------------- | --------------------------- |
+| Windows | NSIS installer             | Yes                         |
+| Linux   | AppImage                   | Yes                         |
+| macOS   | dmg, and a zip for updates | Only when the app is signed |
+
+macOS installs an update only into an app that is signed with a Developer ID. The release workflow builds an unsigned app, so on macOS the page offers **Get it**, which opens the release page, instead. To sign, add the certificate to the repository's secrets as `CSC_LINK` and `CSC_KEY_PASSWORD` and remove `CSC_IDENTITY_AUTO_DISCOVERY` from the workflow; nothing else changes. An unsigned app is also stopped by Gatekeeper on first start: open it once with right-click, Open.
+
+## Making a release
+
+1. Set the new version in `package.json` and commit.
+2. Tag it and push the tag: `git tag v0.3.0 && git push origin v0.3.0`.
+3. `.github/workflows/release.yml` builds the installers on macOS, Windows and Linux and attaches them to a draft release.
+4. Look at the draft on GitHub and publish it. Installed apps offer the update from then on.
+
+`npm run dist` builds the installer for the system it runs on, into `dist/`. It rebuilds the database module for the app, so run `npm rebuild better-sqlite3` before the tests afterwards.
+
+## Not verified
+
+The app was run from a checkout on macOS: it starts the server, shows the page and stops the server on quit. The packaged installers, the update itself, and Windows and Linux as a whole have not been run yet. On Windows, paths of project folders and Docker's named pipe are the places to look first.

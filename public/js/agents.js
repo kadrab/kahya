@@ -1,6 +1,6 @@
 import { h, api, app, act, toast, badge, go, time, wsOf, accOf, pausedUntil, pending } from "./lib.js";
 import { inSavedOrder, reorderable } from "./panes.js";
-import { eventLine } from "./tasks.js";
+import { eventLine } from "./run.js";
 
 const TAIL_LINES = 40;
 const cancel = (id) => api(`/tasks/${id}/cancel`, {});

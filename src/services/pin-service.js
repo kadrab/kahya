@@ -53,15 +53,20 @@ export class PinService {
     this.#changed();
   }
 
-  addFolder({ workspace_id: workspaceId, name }) {
+  /** With a project, the folder collects the chats that work in it; the menu puts them there. */
+  addFolder({ workspace_id: workspaceId, name, project_id: projectId }) {
     const workspace = this.#registry.requireWorkspace(workspaceId);
-    const id = this.#store.addFolder(workspace.id, checkName(name));
+    const id = this.#store.addFolder(workspace.id, checkName(name), this.#projectIn(workspace.id, projectId));
     this.#changed();
     return { id };
   }
 
-  renameFolder(id, name) {
-    this.#store.renameFolder(this.#folder(id).id, checkName(name));
+  updateFolder(id, { name, project_id: projectId }) {
+    const folder = this.#folder(id);
+    this.#store.updateFolder(folder.id, {
+      name: name === undefined ? folder.name : checkName(name),
+      projectId: projectId === undefined ? folder.project_id : this.#projectIn(folder.workspace_id, projectId),
+    });
     this.#changed();
   }
 
@@ -85,6 +90,14 @@ export class PinService {
     const folder = this.#store.folder(Number(id));
     if (!folder) throw new UserError("Folder not found", 404);
     return folder;
+  }
+
+  #projectIn(workspaceId, projectId) {
+    if (projectId == null || projectId === "") return null;
+    const project = this.#registry.projects(workspaceId).find((item) => item.id === Number(projectId));
+    if (!project)
+      throw new UserError("That project belongs to another workspace, so this folder cannot collect it", 403);
+    return project.id;
   }
 
   #folderIn(workspaceId, folderId) {

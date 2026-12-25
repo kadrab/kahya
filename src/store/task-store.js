@@ -65,13 +65,14 @@ export class TaskStore {
     prompt,
     reviews,
     requestId,
+    threadId = null,
     profile = "",
   }) {
     return this.#db.transaction(() => {
       const now = Date.now();
       const { lastInsertRowid } = this.#db.run(
-        `INSERT INTO tasks(workspace_id,account_id,project_id,title,reason,source,client_id,skills,reviews_task_id,profile,status,created_at,updated_at)
-         VALUES(?,?,?,?,?,?,?,?,?,?,'queued',?,?)`,
+        `INSERT INTO tasks(workspace_id,account_id,project_id,title,reason,source,client_id,skills,reviews_task_id,profile,thread_id,status,created_at,updated_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,'queued',?,?)`,
         ...[
           workspaceId,
           account.id,
@@ -83,6 +84,7 @@ export class TaskStore {
           JSON.stringify(skills),
           reviews ?? null,
           profile,
+          threadId,
           now,
           now,
         ],

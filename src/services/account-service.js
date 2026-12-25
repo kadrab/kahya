@@ -5,6 +5,8 @@ import { COORDINATOR_WORKSPACE } from "./registry.js";
 import { COORDINATOR_PROMPT } from "./prompts.js";
 
 const INSTALL_TIMEOUT_MS = 300_000;
+/** The listing itself and what only keeps a container alive. */
+const IDLE_COMMANDS = /^(ps -eo|sleep infinity|tail -f \/dev\/null)/;
 const NO_QUOTA = "This CLI has no command for its quota; tokens spent through Kahya are shown below.";
 
 /** Manages an account's container, login, models and quota. CLI differences live in the adapter. */
@@ -68,13 +70,41 @@ export class AccountService {
     return engine.modelList.parse(out);
   }
 
-  async openTerminal(id, mode) {
+  /** `mode` "shell" is a plain shell; `cwd` is a folder inside the container. */
+  async openTerminal(id, mode, cwd = "/work") {
     const account = this.#registry.account(id);
     const engine = this.#engines.get(account.engine);
-    const command = { login: engine.login, cli: engine.tui }[mode];
+    const command = { login: engine.login, cli: engine.tui, shell: ["bash"] }[mode];
     if (!command?.length) throw new UserError("No command is defined for this CLI");
     await this.prepare(account);
-    return this.#runtime.openTerminal(account, command);
+    return this.#runtime.openTerminal(account, command, cwd);
+  }
+
+  /**
+   * What runs in the account's container right now, apart from what keeps the container itself up.
+   * A container that is not running is not started for the answer.
+   */
+  async processes(id) {
+    const account = this.#registry.account(id);
+    if ((await this.#runtime.state(account)) !== "running") return [];
+    const { out } = await this.#runtime.run(account, ["ps", "-eo", "pid=,etimes=,args="], { timeoutMs: 8000 });
+    return out
+      .split("\n")
+      .map((line) => /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line))
+      .filter((found) => found && Number(found[1]) > 1 && !IDLE_COMMANDS.test(found[3]))
+      .map(([, pid, seconds, command]) => ({
+        account_id: account.id,
+        pid: Number(pid),
+        seconds: Number(seconds),
+        command,
+      }));
+  }
+
+  /** Ends one process in the container. The project is never touched by this. */
+  async stopProcess(id, pid) {
+    const account = this.#registry.account(id);
+    if (!Number.isInteger(pid) || pid <= 1) throw new UserError("That is not a process that can be stopped");
+    await this.#runtime.run(account, ["kill", "-TERM", String(pid)], { timeoutMs: 8000 });
   }
 
   async #readQuota(account) {

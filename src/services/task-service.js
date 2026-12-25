@@ -127,6 +127,22 @@ export class TaskService {
     });
   }
 
+  /** The folder of a task's copy, for reading along. Nothing here changes it. */
+  files(id, folder = "") {
+    return this.copyOf(this.get(id)).list(folder);
+  }
+
+  file(id, file) {
+    return this.copyOf(this.get(id)).read(file);
+  }
+
+  /** Where a shell for this task opens: in the container of its account, in the folder of its copy. */
+  shellOf(id) {
+    const task = this.get(id);
+    this.#requireIntact(task);
+    return { accountId: task.account_id, cwd: `/work/task-${task.id}` };
+  }
+
   async diff(id) {
     const task = this.get(id);
     return this.copyOf(task).diff();
@@ -233,7 +249,8 @@ export class TaskService {
   }
 
   #queued(id, caller) {
-    caller.recordStart();
+    const task = this.#tasks.find(id);
+    caller.recordStart(task.workspace_id);
     this.#changed(id);
     this.#bus.emit("task-queued", id);
     return this.#tasks.find(id);
@@ -245,7 +262,7 @@ export class TaskService {
 }
 
 /** Who a task goes back to; stored with it. */
-const originOf = ({ source, clientId, requestId }) => ({ source, clientId, requestId });
+const originOf = ({ source, clientId, requestId, threadId = null }) => ({ source, clientId, requestId, threadId });
 
 function requireText(text, message) {
   if (!text?.trim()) throw new UserError(message);

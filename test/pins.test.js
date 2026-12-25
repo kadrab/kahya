@@ -32,7 +32,7 @@ test("a task, a card and a chat are pinned under their own workspace and sorted 
     ],
   });
 
-  pins.renameFolder(folder.id, "Release 2.5");
+  pins.updateFolder(folder.id, { name: "Release 2.5" });
   pins.removeFolder(folder.id);
   pins.unpin(pins.list().pins[2].id);
   assert.deepEqual(shape(pins.list()), {
@@ -59,6 +59,20 @@ test("a pin stays in its workspace: no folder of another one, in the service or 
   assert.equal(pins.list().pins[0].folder_id, null);
 
   assert.throws(() => pins.addFolder({ workspace_id: "coordinator", name: "x" }), /Workspace not found/);
+  const [web] = registry.projects("workspace-2");
+  assert.throws(
+    () => pins.addFolder({ workspace_id: "workspace-1", name: "Web", project_id: web.id }),
+    /belongs to another workspace/,
+  );
+  assert.throws(
+    () => pins.updateFolder(theirs.id, { project_id: registry.projects("workspace-1")[0].id }),
+    /another workspace/,
+  );
+  pins.updateFolder(theirs.id, { project_id: web.id });
+  assert.deepEqual(
+    pins.list().folders.map((folder) => [folder.name, folder.project_id]),
+    [["Theirs", web.id]],
+  );
   assert.throws(() => pins.pin({ kind: "card", ref: 999 }), /nothing to pin/);
   assert.throws(() => pins.pin({ kind: "secret", ref: 1 }), /nothing to pin/);
 

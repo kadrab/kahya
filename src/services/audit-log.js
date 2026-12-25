@@ -10,6 +10,7 @@ const SNIPPET = 240;
 const STEM_LENGTH = 5;
 const SENDERS = { user: "You", coordinator: "Coordinator" };
 const NEW_CONVERSATION = "divider";
+const TELEGRAM = "telegram:";
 
 /** Code is the work, not the conversation; the audit log keeps only what was said. */
 export const withoutCode = (text) =>
@@ -134,9 +135,18 @@ export class AuditLog {
     this.#add(this.#store.openChat({ ref, kind: "telegram", title }), { role, actor, kind, text });
   }
 
-  /** Everything between two "New conversation" marks is one chat. */
+  /**
+   * What the user and the coordinator say to each other. Each of the user's chats is one chat here;
+   * what the coordinator notes about a Telegram chat is kept with that chat.
+   */
   #recordChat({ role, text, conversation }) {
-    if (conversation) return this.#recordNote(conversation, role, text);
+    if (conversation.startsWith(TELEGRAM)) return this.#recordNote(conversation, role, text);
+    if (conversation)
+      return this.#recordIn(
+        this.#store.openChat({ ref: conversation, kind: "coordinator", title: nameFromPrompt(text) }),
+        role,
+        text,
+      );
     if (role === NEW_CONVERSATION) return void (this.#startNewChat = true);
     if (this.#startNewChat || !this.#coordinatorChat) {
       const latest = !this.#startNewChat && this.#store.latestChat("coordinator");
@@ -145,9 +155,14 @@ export class AuditLog {
         latest?.id ?? this.#store.openChat({ ref, kind: "coordinator", title: nameFromPrompt(text) });
       this.#startNewChat = false;
     }
+    this.#recordIn(this.#coordinatorChat, role, text);
+  }
+
+  #recordIn(chat, role, text) {
+    if (role === NEW_CONVERSATION || role === "outside") return; // an answer of the owner is recorded where it was given
     const kind = role === "error" ? "error" : role === "user" ? "request" : "reply";
     const speaker = role === "user" ? "user" : "coordinator";
-    this.#add(this.#coordinatorChat, { role: speaker, actor: SENDERS[speaker], kind, text });
+    this.#add(chat, { role: speaker, actor: SENDERS[speaker], kind, text });
   }
 
   /** What the coordinator told the user about a chat outside Kahya; it is kept with that chat. */
@@ -212,7 +227,7 @@ function groupByChat(hits) {
   const chats = new Map();
   for (const hit of hits) {
     const entry = chats.get(hit.chat_id) || {
-      ...{ chat_id: hit.chat_id, title: hit.title, kind: hit.chat_kind, task_id: hit.task_id },
+      ...{ chat_id: hit.chat_id, title: hit.title, kind: hit.chat_kind, ref: hit.ref, task_id: hit.task_id },
       ...{ workspace_id: hit.workspace_id, workspace: hit.workspace_name, at: hit.at },
       ...{ actors: [], matches: 0, snippet: clip(hit.text.replace(/\s+/g, " "), SNIPPET) },
     };

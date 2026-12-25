@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { UserError } from "../errors.js";
+import { listCopyFolder, readCopyFile } from "./copy-files.js";
 import { git, splitNul } from "./git.js";
 import { copyProject, hasCommits, projectIdentity, withoutInheritedIgnores } from "./project-source.js";
 
@@ -116,6 +117,16 @@ export class ProjectCopy {
       );
     }
     await git([...command, "-"], context);
+  }
+
+  /** What is in a folder of the copy, for reading along. */
+  list(relative) {
+    return listCopyFolder(this.#work, relative);
+  }
+
+  /** One file of the copy, as text. */
+  read(relative) {
+    return readCopyFile(this.#work, relative);
   }
 
   /** Deletes the copy and what git kept about it. Changes that were not applied are gone. */

@@ -1,7 +1,14 @@
 import { UserError } from "../errors.js";
 
 /** Live change stream and account terminal. */
-export function socketRoutes(app, { bus, accounts }) {
+export function socketRoutes(app, { bus, accounts, taskService }) {
+  /** A shell for a task opens in that task's folder, in the container of the account that ran it. */
+  const open = ({ params, query }) => {
+    if (query.mode !== "shell" || !query.task) return accounts.openTerminal(params.id, query.mode);
+    const { accountId, cwd } = taskService.shellOf(Number(query.task));
+    if (accountId !== params.id) throw new UserError("That task did not run on this account", 403);
+    return accounts.openTerminal(accountId, "shell", cwd);
+  };
   app.get("/ws", { websocket: true }, (socket) => {
     const forward = (type) => (payload) =>
       socket.readyState === 1 && socket.send(JSON.stringify({ t: type, ...payload }));
@@ -20,7 +27,7 @@ export function socketRoutes(app, { bus, accounts }) {
     let receive = (data) => waiting.push(data);
     socket.on("message", (data) => receive(data));
     try {
-      const { stream, resize } = await accounts.openTerminal(request.params.id, request.query.mode);
+      const { stream, resize } = await open(request);
       stream.on("data", (data) => socket.readyState === 1 && socket.send(data));
       stream.on("end", () => socket.close());
       stream.on("error", () => socket.close());

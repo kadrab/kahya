@@ -69,6 +69,17 @@ class FakeRuntime {
     this.removed.push(account.id);
     fs.rmSync(this.config.accountWorkDir(account), { recursive: true, force: true });
   }
+  image = "present";
+  imageFails = false;
+  async imageState() {
+    return this.image;
+  }
+  async buildImage(onLine) {
+    onLine("Step 1/2 : FROM node");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    if (this.imageFails) throw new Error("no space left");
+    this.image = "present";
+  }
   async closeNetwork(workspaceId) {
     this.closedNetworks.push(workspaceId);
   }

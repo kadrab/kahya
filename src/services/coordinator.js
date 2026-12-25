@@ -5,6 +5,7 @@ import { COORDINATOR_PROMPT, asArgument } from "./prompts.js";
 const PID_KEY = "coord";
 const MAX_MINUTES = 5;
 const MAIN = ""; // the conversation with the user in the UI
+export const USER_MARK = "[USER]";
 const sessionsOf = (account) => `coord-session:${account.id}`;
 const sessionKey = (account, conversation) => `${sessionsOf(account)}${conversation && `:${conversation}`}`;
 const STATUS_TEXT = { done: "done", limit: "usage limit reached", failed: "failed" };
@@ -16,12 +17,15 @@ const checkText = ({ check_status: result }) =>
  * The limits of a conversation that reaches the coordinator from outside the UI, such as a chat.
  *
  * @typedef {object} Outside
- * @property {string} workspace  The only workspace its replies can start work in.
- * @property {string} channelId  The chat its replies can write in.
- * @property {string} brief      Rules of this conversation, put in front of every turn.
- * @property {string} onReport   What to do with the report of work it started.
- * @property {(turn: { asked: boolean }) => { left: number, reason: string }} budget  How many tasks a
- *   reply may start; `asked` says whether someone who may ask for work wrote.
+ * @property {string|null} workspace  The only workspace its replies can start work in; null while
+ *   the conversation has none yet.
+ * @property {boolean} [binds]        Without a workspace: the first task a reply starts decides it.
+ * @property {number|null} [threadId] The chat its tasks are listed under.
+ * @property {string|null} [channelId] The chat outside Kahya its replies can write in.
+ * @property {string} brief           Rules of this conversation, put in front of every turn.
+ * @property {string} [onReport]      What to do with the report of work it started.
+ * @property {(turn: { asked: boolean }) => { left: number, reason: string }} [budget]  How many tasks
+ *   a reply may start; `asked` says whether someone who may ask for work wrote.
  */
 
 /**
@@ -42,6 +46,8 @@ export class Coordinator {
 
   /** Permissions of the current reply; MCP calls are limited by it. @type {CoordinatorTurn|null} */
   currentTurn = null;
+  /** The conversation that reply belongs to. @type {string|null} */
+  currentConversation = null;
 
   /** @param {object} options  `outside.conversation(id)` returns the {@link Outside} of a conversation, or null when it is gone. */
   constructor({ registry, engines, accounts, cli, tasks, chat, settings, outside, bus }) {
@@ -61,11 +67,12 @@ export class Coordinator {
     bus.on("account-removed", (account) => settings.deleteAll(sessionsOf(account)));
   }
 
-  ask(text) {
+  /** What the user writes, in one of their chats. */
+  ask(text, conversation = MAIN) {
     if (!text?.trim()) throw new UserError("The message is empty");
     if (!this.#registry.coordinatorAccount()) throw new UserError("Add a coordinator account first");
-    const requestId = this.#say("user", text.trim());
-    this.#enqueue({ conversation: MAIN, text: text.trim(), workspace: null, taskId: null, requestId });
+    const requestId = this.#say("user", text.trim(), null, conversation);
+    this.#enqueue({ conversation, text: text.trim(), workspace: null, taskId: null, requestId, fromUser: true });
   }
 
   /**
@@ -88,10 +95,16 @@ export class Coordinator {
     this.#say("divider", "New conversation", null, conversation);
   }
 
-  /** Ends the current reply and drops the user's waiting messages. Reports and chats keep their turn. */
-  async stop() {
-    this.#inbox = this.#inbox.filter((message) => message.workspace || message.parts);
-    if (this.currentTurn) await this.#cli.stop(this.#registry.coordinatorAccount(), PID_KEY);
+  /**
+   * Ends the current reply and drops the user's waiting messages; with `conversation`, only if the
+   * reply belongs to it and only its messages. Reports and chats from outside keep their turn.
+   */
+  async stop(conversation = null) {
+    const dropped = (message) =>
+      !message.workspace && !message.parts && (conversation === null || message.conversation === conversation);
+    this.#inbox = this.#inbox.filter((message) => !dropped(message));
+    const replying = conversation === null || this.currentConversation === conversation;
+    if (this.currentTurn && replying) await this.#cli.stop(this.#registry.coordinatorAccount(), PID_KEY);
   }
 
   /** Ends the current reply; waiting messages are not started. */
@@ -113,7 +126,7 @@ export class Coordinator {
       : "Report sharing is off for this workspace; the user can read it on the Tasks page.";
     const text = `[SYSTEM] Task #${task.id} (${workspace.name} / ${account.name}) status: ${STATUS_TEXT[task.status]}.${checkText(turn)}
 ${body}
-${outside ? outside.onReport : "Summarise it briefly for the user."}`;
+${outside?.onReport || "Summarise it briefly for the user."}`;
     this.#enqueue({ conversation, text, workspace: workspace.id, taskId: task.id, requestId: turn.request_id });
   }
 
@@ -129,9 +142,12 @@ ${outside ? outside.onReport : "Summarise it briefly for the user."}`;
     if (!message) return this.#drain();
     const { conversation, taskId, outside } = message;
     this.currentTurn = this.#permissionsFor(message);
+    this.currentConversation = conversation;
     this.#bus.emit("change", { what: "coordinator" });
     try {
-      const prompt = outside ? `${outside.brief}\n\n${message.text}` : message.text;
+      // The rules of a conversation come first; a line of its own keeps them apart from what the user wrote.
+      const said = message.fromUser && outside ? `${USER_MARK}\n${message.text}` : message.text;
+      const prompt = outside ? `${outside.brief}\n\n${said}` : said;
       const outcome = await this.#answer(account, prompt, conversation);
       if (outcome.status !== "done") throw new Error(outcome.error);
       this.#say("coordinator", outcome.final, taskId, conversation);
@@ -139,6 +155,7 @@ ${outside ? outside.onReport : "Summarise it briefly for the user."}`;
       this.#say("error", `The coordinator could not reply: ${error.message}`, taskId, conversation);
     }
     this.currentTurn = null;
+    this.currentConversation = null;
     this.#bus.emit("change", { what: "coordinator" });
     this.#drain();
   }
@@ -164,8 +181,10 @@ ${outside ? outside.onReport : "Summarise it briefly for the user."}`;
     // A report is the outcome of work that someone was allowed to ask for.
     const asked = !parts || parts.some((part) => part.canStart);
     return new CoordinatorTurn({
-      ...{ onlyWorkspace: outside.workspace, requestId, startedBefore },
-      ...{ channelId: outside.channelId, budget: outside.budget({ asked }) },
+      // In a chat without a workspace a report still only leads to work in the workspace it came from.
+      ...{ onlyWorkspace: outside.workspace ?? workspace ?? null, requestId, startedBefore },
+      ...{ channelId: outside.channelId ?? null, budget: outside.budget ? outside.budget({ asked }) : null },
+      ...{ threadId: outside.threadId ?? null, binds: !!outside.binds },
     });
   }
 

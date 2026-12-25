@@ -1,6 +1,5 @@
-import { h, api, app, act, menu, time, num, toast, pending, pausedUntil, COORD } from "./lib.js";
+import { h, api, app, act, go, menu, time, num, toast, pending, pausedUntil, COORD } from "./lib.js";
 import { editAccount, terminal, checkAccount } from "./dialogs.js";
-import { showAccount } from "./tasks.js";
 
 const HIGH_USAGE = 80;
 
@@ -14,7 +13,7 @@ export function accountCard(account, area) {
       {},
       h(".grow", {}, h("h3", {}, account.name), h("p.mute", {}, describe(account, area)), stateBadge(account)),
       primaryAction(account, isCoordinator),
-      menu(`acc-${account.id}`, `More actions for ${account.name}`, menuItems(account, isCoordinator)),
+      menu(`acc-${account.id}`, `More actions for ${account.name}`, menuItems(account)),
     ),
     quota(account),
     !isCoordinator && usage(account),
@@ -41,10 +40,10 @@ function stateBadge(account) {
 
 function primaryAction(account, isCoordinator) {
   if (!isReady(account)) return h("button.main", { onclick: () => terminal(account, "login") }, "Sign in");
-  return !isCoordinator && h("button", { onclick: () => showAccount(account.id) }, "Prompts and output");
+  return !isCoordinator && h("button", { onclick: () => go("#/agents") }, "What it runs");
 }
 
-function menuItems(account, isCoordinator) {
+function menuItems(account) {
   const running = account.container === "running";
   const toggle = act(async () => {
     await api(`/accounts/${account.id}/${running ? "stop" : "start"}`, {});
@@ -58,7 +57,6 @@ function menuItems(account, isCoordinator) {
     pausedUntil(account) && ["Stop waiting for the limit", resume],
     ["Model and settings", act(() => editAccount(account))],
     ["Refresh login and quota", act(() => checkAccount(account.id))],
-    !isCoordinator && !isReady(account) && ["Prompts and output", () => showAccount(account.id)],
     ["Open CLI", () => terminal(account, "cli")],
     isReady(account) && ["Sign in again", () => terminal(account, "login")],
     [running ? "Stop container" : "Start container", toggle],

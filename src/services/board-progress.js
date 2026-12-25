@@ -46,7 +46,7 @@ export class BoardProgress {
     const next = stageFor(tasks);
     // What waits for the owner stays in front of them until they answer, whatever its tasks do.
     if (!next || next.stage === card.stage || card.stage === DECISION) return;
-    this.#store.updateCard(card.id, { stage: next.stage, question: next.question || "" });
+    this.#store.updateCard(card.id, { stage: next.stage, question: next.question || "", suggestion: "" });
     if (next.question) this.#store.addNote(card.id, { author: "kahya", kind: "question", text: next.question });
   }
 

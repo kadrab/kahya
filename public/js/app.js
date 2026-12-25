@@ -45,7 +45,8 @@ app.render = async () => {
   if (current !== generation) return; // a newer render has started
   const samePage = shownPage === key;
   // Do not close an open menu, or a list the user is choosing from while messages keep arriving.
-  if (samePage && $("details.menu[open], [data-hold]:focus")) return scheduleRefresh(MENU_RETRY_MS);
+  if (samePage && $("details.menu[open], [data-hold]:focus, .xterm:focus-within"))
+    return scheduleRefresh(MENU_RETRY_MS);
   const view = captureView();
   drawNav(route);
   $("#main").replaceChildren(content);

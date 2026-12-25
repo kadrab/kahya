@@ -17,6 +17,7 @@ An account only does work for its own workspace. Limits and errors do not change
 - **http/, mcp/, scripting/**: translation only, no business rules. `mcp` offers the tools as MCP tools, `scripting` as a typed API for scripts.
 - **runtime/**: everything that runs outside our own logic: Docker, git, the script sandbox, the search model, the Telegram Bot API.
 - **cli/**: the `kahya` command. It talks to the server over HTTP like any other client.
+- **desktop/**: the window around the server for macOS, Windows and Linux. It starts the server as a process of its own and knows nothing of its insides.
 - **services/index.js**: the only place where objects are wired together.
 
 ## Code rules
@@ -26,7 +27,7 @@ An account only does work for its own workspace. Limits and errors do not change
 - Pass dependencies through the constructor.
 - Answer permission questions through the `Caller` contract (`userCaller`, `ClientCaller`, `CoordinatorTurn`).
 - Throw `UserError` for anything the user should read. Do not swallow unexpected errors.
-- Treat agent output, reports, names agents give their tasks, the agent's git settings, scripts from a coordinator, whatever is written in a Telegram chat and what a coordinator writes on a card as untrusted data.
+- Treat agent output, reports, names agents give their tasks, the agent's git settings, scripts from a coordinator, whatever is written in a Telegram chat, what a coordinator or a guest writes on a card and the files in a task's copy as untrusted data.
 - The audit log holds what was said, never code or diffs, and its rows are only added.
 - Comments explain why, not what.
 

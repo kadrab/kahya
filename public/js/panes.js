@@ -8,10 +8,10 @@ const root = document.documentElement;
 const PANES = {
   nav: { label: "menu", min: 190, max: 420, initial: 256, grows: 1 },
   list: { label: "list", min: 240, max: 640, initial: 330, grows: 1 },
-  rail: { label: "side panel", min: 220, max: 620, initial: 300, grows: -1 },
+  rail: { label: "side panel", min: 320, max: 1100, initial: 440, grows: -1 },
 };
 
-const layout = { widths: {}, railSide: "right", railHidden: false, agentOrder: [], ...read() };
+const layout = { widths: {}, railHidden: false, railWide: false, agentOrder: [], closedAreas: [], ...read() };
 
 function read() {
   try {

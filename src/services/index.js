@@ -7,23 +7,30 @@ import { builtinEngines } from "../engines/index.js";
 import { auditMigrations } from "../store/audit-migrations.js";
 import { AuditStore } from "../store/audit-store.js";
 import { BoardStore } from "../store/board-store.js";
+import { OwnerStore } from "../store/owner-store.js";
 import { PinStore } from "../store/pin-store.js";
 import { ChatStore } from "../store/chat-store.js";
 import { Database } from "../store/database.js";
 import { SettingsStore } from "../store/settings-store.js";
 import { TaskStore } from "../store/task-store.js";
 import { TelegramStore } from "../store/telegram-store.js";
+import { ThreadStore } from "../store/thread-store.js";
 import { AccountRemoval } from "./account-removal.js";
 import { AccountService } from "./account-service.js";
+import { AgentImage } from "./agent-image.js";
 import { AuditLog } from "./audit-log.js";
 import { BoardProgress } from "./board-progress.js";
 import { BoardService } from "./board-service.js";
 import { WorkspaceOverview } from "./workspace-overview.js";
 import { ClientService } from "./client-service.js";
+import { ChatService } from "./chat-service.js";
 import { CliRunner } from "./cli-runner.js";
 import { Coordinator } from "./coordinator.js";
 import { EngineCatalog } from "./engine-catalog.js";
 import { FleetView } from "./fleet-view.js";
+import { GuestService } from "./guest-service.js";
+import { OwnerInbox } from "./owner-inbox.js";
+import { OwnerJobs } from "./owner-jobs.js";
 import { ProjectCommands } from "./project-commands.js";
 import { TurnExecutor } from "./turn-executor.js";
 import { UsageLimits } from "./usage-limits.js";
@@ -40,14 +47,15 @@ import { TaskService } from "./task-service.js";
 import { TelegramBridge } from "./telegram-bridge.js";
 import { TelegramChannels } from "./telegram-channels.js";
 import { TelegramPoller } from "./telegram-poller.js";
+import { ThreadService } from "./thread-service.js";
 
 /**
  * The only place where services are wired together. The runtime, the CLI list, what turns text
  * into vectors for the search and the way to Telegram are passed in.
  *
  * Events: `change` and `event` go to the UI; `task-queued`, `task-finished`, `chat-message`,
- * `channel-message`, `telegram-changed`, `card-decided`, `account-updated`, `account-removed` and
- * `account-resumed` let services talk without knowing each other.
+ * `channel-message`, `telegram-changed`, `card-decided`, `job-settled`, `account-updated`,
+ * `account-removed` and `account-resumed` let services talk without knowing each other.
  */
 export function createServices({
   config,
@@ -99,10 +107,26 @@ export function createServices({
     ...{ store: telegramStore, tasks, registry, api: telegramApi, bus },
     dir: config.dirs.telegram,
   });
+  const threads = new ThreadService({
+    ...{ store: new ThreadStore(db), registry, tasks, channels: telegramChannels, bus },
+  });
+  /** A conversation is either a Telegram chat that is followed, with its limits, or one of the user's chats. */
+  const conversations = {
+    conversation: (id) => {
+      const outside = telegramChannels.conversation(id);
+      if (!outside) return threads.conversation(id);
+      return { ...outside, threadId: threads.ofChannel(outside.channelId)?.id ?? null };
+    },
+  };
   const coordinator = new Coordinator({
     ...{ registry, engines, accounts, cli, tasks, chat, settings, bus },
-    outside: telegramChannels,
+    outside: conversations,
   });
+  const chats = new ChatService({ threads, coordinator, taskService, chat, bus });
+  const ownerStore = new OwnerStore(db);
+  const ownerJobs = new OwnerJobs({ store: ownerStore, registry, bus });
+  const guests = new GuestService({ store: ownerStore, registry, bus });
+  const inbox = new OwnerInbox({ board, jobs: ownerJobs, guests, tasks });
   const accountRemoval = new AccountRemoval({ registry, tasks, taskService, runtime, coordinator, bus });
   const telegram = new TelegramBridge({
     ...{ store: telegramStore, channels: telegramChannels, coordinator, api: telegramApi, bus },
@@ -115,6 +139,7 @@ export function createServices({
   const auditDb = new Database(config.auditDatabase, auditMigrations);
   const audit = new AuditLog({ store: new AuditStore(auditDb), embedder, registry, tasks, clients, bus });
   const scripts = new ScriptRunner({ sandbox: new CodeSandbox() });
+  const agentImage = new AgentImage({ runtime, bus });
   const pins = new PinService({
     ...{ store: new PinStore(db), registry, bus },
     targets: pinTargets({ tasks, board, audit, telegramChannels }),
@@ -126,6 +151,7 @@ export function createServices({
     registry.allWorkspaces().forEach((workspace) => network.sync(workspace.id));
     await Promise.all(registry.accounts().map((account) => runtime.reap(account)));
     runner.start();
+    threads.syncChannels();
     telegramPoller.start();
   };
   const stop = () => {
@@ -136,5 +162,6 @@ export function createServices({
     ...{ config, runtime, bus, db, tasks, chat, engines, registry, skills, accounts, clients, network, limits },
     ...{ taskService, runner, coordinator, overview, fleet, audit, scripts, start, stop },
     ...{ telegramChannels, telegram, telegramPoller, board, accountRemoval, pins },
+    ...{ threads, chats, ownerJobs, guests, inbox, agentImage },
   };
 }

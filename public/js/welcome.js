@@ -1,4 +1,4 @@
-import { h, go, accountsIn, projectsIn } from "./lib.js";
+import { h, api, app, act, go, accountsIn, projectsIn } from "./lib.js";
 import { newAccount, newClient, newProject, newWorkspace } from "./dialogs.js";
 
 /** Empty chat: shows the next setup step, or an example task once setup is done. */
@@ -48,6 +48,7 @@ function setup(areas) {
   return h(
     ".welcome",
     {},
+    imageNotice(),
     h("h1", {}, "Set up Kahya"),
     h("p.mute", {}, "After the first three steps you can start sending tasks."),
     h(
@@ -55,6 +56,28 @@ function setup(areas) {
       {},
       steps.map((step) => stepItem(step, step === next)),
     ),
+  );
+}
+
+/** Every account runs in a container made from one image. Without it nothing starts, so it is asked for first. */
+function imageNotice() {
+  const { state, log = [], error } = app.state.image;
+  if (state === "present") return null;
+  const build = act(() => api("/image/build", {}));
+  const notes = {
+    unknown: "Docker does not answer. Start Docker, and Kahya goes on from here.",
+    missing:
+      "The agent image is not built yet. It holds the CLIs your accounts run, and is built once; that takes a few minutes.",
+    building: "Building the agent image. You can go on setting up in the meantime.",
+    failed: `The agent image was not built: ${error}`,
+  };
+  return h(
+    "section.approve.image-notice",
+    {},
+    h("p", {}, h("strong", {}, state === "building" ? "Building… " : "One thing first. "), notes[state]),
+    log.length > 0 && h("pre", {}, log.join("\n")),
+    ["missing", "failed"].includes(state) &&
+      h("button.main", { onclick: build }, state === "failed" ? "Try again" : "Build the image"),
   );
 }
 

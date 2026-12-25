@@ -1,4 +1,4 @@
-const CARD_FIELDS = ["title", "body", "type", "priority", "project_id", "stage", "question"];
+const CARD_FIELDS = ["title", "body", "type", "priority", "project_id", "stage", "question", "suggestion"];
 const TASK_FIELDS =
   "t.id, t.title, t.account_id, t.status, t.changed, t.verdict, t.applied_at, t.closed_at, t.updated_at";
 
@@ -27,8 +27,8 @@ export class BoardStore {
   addCard(card) {
     const now = Date.now();
     const { lastInsertRowid } = this.#db.run(
-      `INSERT INTO board_cards(workspace_id,project_id,title,body,type,priority,stage,source,channel_id,requested_by,created_at,updated_at)
-       VALUES(@workspace_id,@project_id,@title,@body,@type,@priority,@stage,@source,@channel_id,@requested_by,@now,@now)`,
+      `INSERT INTO board_cards(workspace_id,project_id,title,body,type,priority,stage,source,channel_id,thread_id,requested_by,created_at,updated_at)
+       VALUES(@workspace_id,@project_id,@title,@body,@type,@priority,@stage,@source,@channel_id,@thread_id,@requested_by,@now,@now)`,
       { ...card, now },
     );
     return Number(lastInsertRowid);
@@ -51,6 +51,23 @@ export class BoardStore {
   /** How many cards wait for the owner's decision. */
   waiting() {
     return this.#db.get("SELECT count(*) n FROM board_cards WHERE stage='decision' AND archived_at IS NULL").n;
+  }
+
+  /** The cards of every workspace that wait for the owner, the most pressing first. */
+  waitingCards() {
+    return this.#db.all(
+      `SELECT * FROM board_cards WHERE stage='decision' AND archived_at IS NULL
+       ORDER BY CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, updated_at`,
+    );
+  }
+
+  /** What the owner decided lately, newest first, with the card each decision is on. */
+  decided(limit) {
+    return this.#db.all(
+      `SELECT n.id, n.text, n.at, c.id card_id, c.title, c.workspace_id FROM board_notes n
+       JOIN board_cards c ON c.id = n.card_id WHERE n.kind='decision' ORDER BY n.id DESC LIMIT ?`,
+      limit,
+    );
   }
 
   // --- notes: rows are only added

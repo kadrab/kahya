@@ -1,236 +1,261 @@
-import {
-  h,
-  api,
-  app,
-  act,
-  toast,
-  icon,
-  badge,
-  select,
-  draftArea,
-  markdown,
-  go,
-  coordinator,
-  workspaces,
-  accountsIn,
-  projectsIn,
-  wsOf,
-  accOf,
-  pending,
-} from "./lib.js";
+import { h, api, app, act, toast, icon, select, draftArea, markdown, go, menu, time, face } from "./lib.js";
+import { coordinator, workspaces, accountsIn, projectsIn, wsOf } from "./lib.js";
+import { form, input } from "./dialogs.js";
 import { layoutOption, setLayoutOption, splitter } from "./panes.js";
+import { panel } from "./panel.js";
+import { loadRun, runChat, said } from "./run.js";
 import { welcome } from "./welcome.js";
 
-const COORDINATOR = "";
-let target = null; // COORDINATOR or a workspace id
-let project = "";
-let account = "";
-let profile = ""; // a predefined agent, such as research, for the next task
+const COORDINATOR = "coordinator";
+const DEFAULT = "default";
 
-export async function chatPage() {
-  const messages = await api("/chat");
-  const coord = coordinator();
-  const areas = workspaces();
-  if (!isValidTarget(coord, areas)) target = coord ? COORDINATOR : (areas[0]?.id ?? null);
-  const canSend = target !== null;
-  const log = h(
-    ".log",
-    { "aria-live": "polite", "data-bottom": true },
-    messages.map(message),
-    app.state.coordBusy && thinking(),
-    !messages.length && welcome(areas, canSend),
-  );
-  return withRail(log, canSend && composer(coord, areas, messages));
-}
-
-/** The chat next to the panel of open tasks, which the user can move to the other side or hide. */
-function withRail(log, input) {
-  if (layoutOption("railHidden")) return h(".chat-page.rail-hidden", {}, h("section.chat", {}, showRail(), log, input));
-  const left = layoutOption("railSide") === "left";
-  return h(
-    ".chat-page" + (left ? ".rail-left" : ""),
-    {},
-    h("section.chat", {}, log, input),
-    splitter("rail", left),
-    rail(left),
-  );
-}
-
-const arrange = (name, value) => () => {
-  setLayoutOption(name, value);
+/** On a narrow screen the panel covers the chat, so it starts closed there. */
+const NARROW = matchMedia("(max-width: 1100px)");
+let openOnNarrow = false;
+const panelHidden = (part) => (NARROW.matches ? !(openOnNarrow || part) : layoutOption("railHidden"));
+function setPanelHidden(view, hidden) {
+  openOnNarrow = !hidden;
+  if (!NARROW.matches) setLayoutOption("railHidden", hidden);
+  if (hidden && NARROW.matches) return go("#/chat/" + view.id); // also leaves a task the address named
   app.render();
-};
-const showRail = () => h("button.quiet.show-rail", { onclick: arrange("railHidden", false) }, "Show open tasks");
+}
 
-const isValidTarget = (coord, areas) => (target === COORDINATOR ? !!coord : areas.some((area) => area.id === target));
+// What the next new chat starts with.
+let target = null; // a workspace id, or null to let the coordinator choose
+let project = "";
+let who = COORDINATOR;
+let profile = "";
 
-const thinking = () =>
-  h(
-    ".thinking",
-    {},
-    "The coordinator is thinking",
-    h("button.quiet", { onclick: act(() => api("/chat/stop", {})) }, "Stop"),
-  );
-
-const newConversation = act(async () => {
-  await api("/chat/new", {});
-  toast("The coordinator starts fresh with your next message.");
-});
-/** Only useful when something was said since the last start. */
-const canStartNew = (messages) => messages.length > 0 && messages.at(-1).role !== "divider" && !app.state.coordBusy;
-
-const message = (m) =>
-  h(
-    `.msg.${m.role}`,
-    {},
-    m.role === "coordinator" ? markdown(m.text) : h("p", {}, m.text),
-    m.task_id && h("button.link", { onclick: () => go("#/tasks/" + m.task_id) }, `Open task ${m.task_id}`),
-  );
-
-function composer(coord, areas, messages) {
-  const w = target ? wsOf(target) : null;
-  const choose = (id) => {
-    target = id;
-    project = account = profile = "";
-    app.render();
-  };
-  const chip = (id, label, color) =>
+/** A chat with what it led to beside it, or the start of a new one. */
+export async function chatPage(id, part) {
+  if (!id) return newChat();
+  const view = await api("/chats/" + id).catch((error) => ({ error: error.message }));
+  if (view.error) return h(".page", {}, h("header.page-head", {}, h("h1", {}, "Chat")), h("p.bad", {}, view.error));
+  const direct = view.kind === "direct" && view.origin_task_id ? await loadRun(view.origin_task_id) : null;
+  const side = panelHidden(part) ? null : await panel(view, part, () => setPanelHidden(view, true));
+  return h(
+    `.chat-page${side ? "" : ".rail-hidden"}${layoutOption("railWide") && side ? ".rail-wide" : ""}`,
+    { color: wsOf(view.workspace_id).color },
     h(
-      "button.chip",
-      { color, "aria-pressed": String(target === id), onclick: () => choose(id) },
-      color && h("i.swatch"),
-      label,
-    );
+      "section.chat",
+      {},
+      head(view, !side),
+      direct ? h(".log", { "data-scroll": "run-" + view.id }, runChat(direct)) : talk(view),
+    ),
+    side && splitter("rail"),
+    side,
+  );
+}
+
+const rename = (view) =>
+  form("Rename the chat", [["title", "Name", input({ required: true, maxlength: 120, value: view.title })]], (values) =>
+    api("/chats/" + view.id, values, "PATCH"),
+  );
+
+function head(view, panelHidden) {
+  const area = wsOf(view.workspace_id);
+  const project = app.state.projects.find((item) => item.id === view.project_id);
+  const pin = act(async () => {
+    await api("/chats/" + view.id, { pinned: !view.pinned_at }, "PATCH");
+    await app.refresh();
+  });
+  const archive = act(async () => {
+    if (!confirm(`Archive "${view.title}"? It leaves the menu; its tasks and what was said are kept.`)) return;
+    await api("/chats/" + view.id, undefined, "DELETE");
+    go("#/chat");
+  });
+  const showPanel = () => setPanelHidden(view, false);
+  return h(
+    "header.chat-head",
+    {},
+    h("h1", {}, view.title),
+    area.id
+      ? h("span.chip.fixed", { color: area.color }, h("i.swatch"), area.name)
+      : h("span.chip.fixed", {}, "No workspace yet"),
+    project && h("span.chip.fixed", {}, project.name),
+    panelHidden && h("button", { onclick: showPanel }, icon("side"), "Panel"),
+    menu("chat-" + view.id, "More", [
+      ["Rename", () => rename(view)],
+      [view.pinned_at ? "Unpin" : "Pin to the top", pin],
+      ["Archive", archive],
+    ]),
+  );
+}
+
+/** A chat with the coordinator: what was said, and a place to go on. */
+function talk(view) {
+  const stop = act(() => api(`/chats/${view.id}/stop`, {}));
+  return [
+    h(
+      ".log",
+      { "aria-live": "polite", "data-bottom": true },
+      view.messages.map((item) => message(view, item)),
+      view.replying && h(".thinking", {}, "The coordinator is replying", h("button.quiet", { onclick: stop }, "Stop")),
+    ),
+    view.archived_at ? h("p.mute", {}, "This chat was archived.") : composer(view),
+  ];
+}
+
+function message(view, m) {
+  if (m.role === "divider") return h(".msg.divider", {}, m.text);
+  if (m.role === "outside")
+    return h("p.passed.mute", {}, `${time(m.at)}: your answer was passed on to the coordinator.`);
+  if (m.role === "user") return said(face("you"), "You", time(m.at), h("p.asked", {}, m.text));
+  const about = m.task_id && h("a.link", { href: `#/chat/${view.id}/${m.task_id}` }, `Open task ${m.task_id}`);
+  const body = m.role === "error" ? h("p.bad", {}, m.text) : markdown(m.text);
+  return said(face("coordinator"), "Coordinator", time(m.at), body, about);
+}
+
+/** Sends on Enter; Shift and Enter makes a new line. */
+const onEnter = (send) => (event) => {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  send(event);
+};
+
+function composer(view) {
+  const key = "chat-" + view.id;
   const send = act(async () => {
     const text = area.value.trim();
     if (!text) return;
-    if (!w) {
-      await api("/chat", { text });
-      clear();
-      return;
-    }
-    const t = await api("/tasks", {
-      prompt: text,
-      workspace: w.id,
-      project: project ? Number(project) : undefined,
-      account: account || undefined,
-      profile: profile || undefined,
-    });
-    clear();
-    toast(`Task ${t.id} sent to ${accOf(t.account_id).name}.`);
-    go("#/tasks/" + t.id);
+    await api("/chats/" + view.id, { text });
+    app.drafts[key] = area.value = "";
   });
-  const clear = () => {
-    app.drafts.chat = area.value = "";
-  };
-  const area = draftArea("chat", {
+  const area = draftArea(key, {
     rows: 3,
-    "aria-label": "Task",
-    placeholder: placeholder(w),
-    onkeydown: (e) => {
-      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-        e.preventDefault();
-        send(e);
-      }
-    },
+    "aria-label": "Message",
+    placeholder: view.workspace_id
+      ? `Go on in this chat. It stays with ${wsOf(view.workspace_id).name}.`
+      : "Go on in this chat",
+    onkeydown: onEnter(send),
   });
   return h(
-    ".composer" + (w ? ".aimed" : ""),
-    { color: w?.color },
-    h(
-      ".chips",
-      { role: "group", "aria-label": "Where should the task go" },
-      coord && chip("", "Let coordinator choose"),
-      areas.map((a) => chip(a.id, a.name, a.color)),
-    ),
+    ".composer",
+    {},
     area,
     h(
       ".composer-foot",
       {},
-      w ? workspaceOptions(w) : coordinatorOptions(messages),
+      h("p.mute.grow", {}, "Your message goes to the coordinator, with the memory of this chat."),
       h("button.main.square", { "aria-label": "Send", title: "Send (Enter)", onclick: send }, icon("send")),
     ),
   );
 }
 
-function placeholder(w) {
-  if (!w) return "Describe a task and let the coordinator route it";
-  return profile ? `Ask a question for the research agent in ${w.name}` : `Describe a task for ${w.name}`;
+// --- a new chat
+function newChat() {
+  const coord = coordinator();
+  const areas = workspaces();
+  if (target && !areas.some((area) => area.id === target)) target = null;
+  if (!coord && !target) target = areas[0]?.id ?? null;
+  if (!coord && who === COORDINATOR) who = DEFAULT;
+  const canSend = !!(coord || target);
+  return h(
+    ".chat-page.rail-hidden",
+    { color: wsOf(target).color },
+    h("section.chat", {}, h(".log", {}, welcome(areas, canSend)), canSend && starter(coord, areas)),
+  );
 }
 
-/** Turns the next task into one for a predefined agent; skills need no such switch, Kahya picks them. */
-const profileChips = () =>
-  app.state.profiles.map(({ id, name, description }) =>
+function starter(coord, areas) {
+  const area = target ? wsOf(target) : null;
+  const choose = (id) => () => {
+    target = id;
+    project = "";
+    who = coord ? COORDINATOR : DEFAULT;
+    profile = "";
+    app.render();
+  };
+  const chip = (id, label, color) =>
     h(
       "button.chip",
-      {
-        title: description,
-        "aria-pressed": String(profile === id),
-        onclick: () => {
-          profile = profile === id ? "" : id;
-          app.render();
-        },
-      },
-      name,
+      { color, "aria-pressed": String(target === id), onclick: choose(id) },
+      color && h("i.swatch"),
+      label,
+    );
+  const send = act(async () => {
+    const text = field.value.trim();
+    if (!text) return;
+    const sent = await api("/chats", {
+      ...{ text, workspace: target || undefined, project: project ? Number(project) : undefined },
+      ...{ who, profile: profile || undefined },
+    });
+    app.drafts.chat = field.value = "";
+    if (sent.task) toast(`Task ${sent.task} started.`);
+    await app.refresh();
+    go("#/chat/" + sent.thread);
+  });
+  const field = draftArea("chat", {
+    rows: 3,
+    "aria-label": "Message",
+    placeholder: area
+      ? `Describe what should be done in ${area.name}`
+      : "Describe a task and let the coordinator route it",
+    onkeydown: onEnter(send),
+  });
+  return h(
+    ".composer" + (area ? ".aimed" : ""),
+    {},
+    h(
+      ".chips",
+      { role: "group", "aria-label": "Where the chat belongs" },
+      coord && chip(null, "Let coordinator choose"),
+      areas.map((item) => chip(item.id, item.name, item.color)),
+    ),
+    field,
+    h(
+      ".composer-foot",
+      {},
+      area
+        ? options(area, coord)
+        : h("p.mute.grow", {}, "The coordinator picks the workspace; the chat then stays with it."),
+      h("button.main.square", { "aria-label": "Send", title: "Send (Enter)", onclick: send }, icon("send")),
     ),
   );
+}
 
-function workspaceOptions(w) {
-  const projects = projectsIn(w.id);
-  const accounts = accountsIn(w.id);
+/** For a chat that starts in a workspace: which project, and who does the work. */
+function options(area, coord) {
+  const projects = projectsIn(area.id);
+  const accounts = accountsIn(area.id);
+  const set = (assign) => (event) => {
+    assign(event.target.value);
+    app.render();
+  };
+  const direct = who !== COORDINATOR;
+  const workers = [
+    ...(coord ? [[COORDINATOR, "Coordinator splits the work"]] : []),
+    [DEFAULT, "Default account"],
+    ...accounts.map((account) => [account.id, `${account.name} only`]),
+  ];
   return [
-    profileChips(),
-    projects.length > 1 &&
-      select([["", "Choose a project"], ...projects.map((p) => [String(p.id), p.name])], project, {
-        "aria-label": "Project",
-        onchange: (e) => (project = e.target.value),
-      }),
-    accounts.length > 1 &&
-      select([["", "Default account"], ...accounts.map((a) => [a.id, a.name])], account, {
-        "aria-label": "Account",
-        onchange: (e) => (account = e.target.value),
-      }),
-    h("p.mute.grow", {}, accounts.length ? `Goes straight to ${w.name}.` : `${w.name} has no accounts yet.`),
+    projects.length > 0 &&
+      h(
+        "label.pick",
+        {},
+        "Project",
+        select(
+          [["", direct ? "Choose" : "Coordinator picks"], ...projects.map((p) => [String(p.id), p.name])],
+          project,
+          {
+            onchange: set((value) => (project = value)),
+          },
+        ),
+      ),
+    h("label.pick", {}, "Who works", select(workers, who, { onchange: set((value) => (who = value)) })),
+    direct &&
+      app.state.profiles.map(({ id, name, description }) =>
+        h(
+          "button.chip",
+          {
+            title: description,
+            "aria-pressed": String(profile === id),
+            onclick: set(() => (profile = profile === id ? "" : id)),
+          },
+          name,
+        ),
+      ),
+    h("span.grow"),
+    !accounts.length && h("p.mute", {}, `${area.name} has no accounts yet.`),
   ];
 }
-
-const coordinatorOptions = (messages) => [
-  h("p.mute.grow", {}, "Your message goes to the coordinator account."),
-  canStartNew(messages) && h("button.quiet", { onclick: newConversation }, "New conversation"),
-];
-
-function rail(left) {
-  const open = app.state.open,
-    live = open.filter((t) => !pending(t)),
-    wait = open.filter(pending);
-  const group = (title, list, empty) =>
-    h("section", {}, h("h2", {}, title), list.length ? list.map(card) : h("p.mute", {}, empty));
-  const move = {
-    title: `Move to the ${left ? "right" : "left"}`,
-    "aria-label": `Move the panel to the ${left ? "right" : "left"}`,
-  };
-  return h(
-    "aside.rail",
-    { "aria-label": "Open tasks" },
-    h(
-      ".rail-tools",
-      {},
-      h("button.quiet.square", { ...move, onclick: arrange("railSide", left ? "right" : "left") }, icon("swap")),
-      h(
-        "button.quiet.square",
-        { title: "Hide", "aria-label": "Hide the panel", onclick: arrange("railHidden", true) },
-        icon("close"),
-      ),
-    ),
-    group("Needs approval", wait, "Nothing is waiting."),
-    group("Running now", live, "Nothing is running."),
-  );
-}
-const card = (t) =>
-  h(
-    "button.job",
-    { color: wsOf(t.workspace_id).color, onclick: () => go("#/tasks/" + t.id) },
-    h("strong", {}, t.title),
-    h("span.mute", {}, `${wsOf(t.workspace_id).name}, ${accOf(t.account_id).name}`),
-    pending(t) ? h("span.mute", {}, `${t.changed} ${t.changed === 1 ? "file" : "files"} changed`) : badge(t),
-  );

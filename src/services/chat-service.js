@@ -1,0 +1,118 @@
+import { UserError } from "../errors.js";
+import { clip } from "../text.js";
+import { userCaller } from "./callers.js";
+import { nameFromPrompt } from "./chat-namer.js";
+import { conversationOf } from "./thread-service.js";
+
+const MESSAGES = 400;
+const NAME_LENGTH = 80;
+const COORDINATOR = "coordinator";
+
+/** Nothing the owner writes may close the block it is handed over in. */
+const asData = (text) => String(text).replaceAll(/owner_decision|owner_done/g, "");
+const asAttribute = (text) =>
+  clip(
+    String(text)
+      .replace(/["<>\s]+/g, " ")
+      .trim(),
+    NAME_LENGTH,
+  );
+
+/**
+ * What the user does in a chat: starting one, writing in it, reading it. A chat is either held with
+ * the coordinator, who splits the work, or with one account directly. It also carries the owner's
+ * answers (a decision on a card, a job done by hand) back to the chat that asked for them.
+ */
+export class ChatService {
+  #threads;
+  #coordinator;
+  #taskService;
+  #chat;
+  #bus;
+
+  constructor({ threads, coordinator, taskService, chat, bus }) {
+    this.#threads = threads;
+    this.#coordinator = coordinator;
+    this.#taskService = taskService;
+    this.#chat = chat;
+    this.#bus = bus;
+    bus.on("card-decided", ({ card, text, dropped }) => this.#answer(card, "owner_decision", "card", text, !dropped));
+    bus.on("job-settled", ({ job, done, note }) =>
+      this.#answer(job, "owner_done", "job", `${done ? "Done." : "The owner cannot do this."} ${note}`.trim(), done),
+    );
+  }
+
+  /**
+   * A message from the user. Without `thread` it opens a chat: with the coordinator when `who` says
+   * so, otherwise with the account named there, or the workspace's default one.
+   */
+  send({ thread, text, workspace, project, who = COORDINATOR, profile }) {
+    const words = String(text ?? "").trim();
+    if (!words) throw new UserError("The message is empty");
+    if (thread) return this.#continue(this.#threads.get(thread), words);
+    if (who === COORDINATOR) {
+      const chat = this.#threads.create({ kind: COORDINATOR, title: nameFromPrompt(words), workspace, project });
+      this.#coordinator.ask(words, conversationOf(chat));
+      return { thread: chat.id };
+    }
+    if (!workspace) throw new UserError("Choose a workspace, or let the coordinator choose");
+    return this.#direct({ words, workspace, project, account: who === "default" ? undefined : who, profile });
+  }
+
+  /** The chat as the page shows it: what was said, the tasks it led to, and whether a reply is being written. */
+  view(id) {
+    const thread = this.#threads.get(id);
+    const conversation = conversationOf(thread);
+    return {
+      ...thread,
+      messages: thread.kind === COORDINATOR ? this.#chat.recent(MESSAGES, conversation) : [],
+      runs: this.#threads.runs(thread.id),
+      replying: this.#coordinator.currentConversation === conversation,
+    };
+  }
+
+  async stop(id) {
+    await this.#coordinator.stop(conversationOf(this.#threads.get(id)));
+  }
+
+  #continue(thread, words) {
+    if (thread.archived_at) throw new UserError("This chat was archived");
+    if (thread.kind === "telegram") throw new UserError("Write in a Telegram chat on its own page");
+    if (thread.kind === COORDINATOR) {
+      this.#coordinator.ask(words, conversationOf(thread));
+      this.#threads.touch(thread.id);
+      return { thread: thread.id };
+    }
+    const task = this.#taskService.continue(thread.origin_task_id, words);
+    return { thread: thread.id, task: task.id };
+  }
+
+  /** The chat exists before its task, so the task is listed under it from the start. */
+  #direct({ words, workspace, project, account, profile }) {
+    const chat = this.#threads.create({ kind: "direct", title: nameFromPrompt(words), workspace, project });
+    try {
+      const task = this.#taskService.dispatch(
+        { workspace, project: project || undefined, account, profile, prompt: words },
+        { ...userCaller, threadId: chat.id },
+      );
+      this.#threads.setOrigin(chat.id, task.id);
+      return { thread: chat.id, task: task.id };
+    } catch (error) {
+      this.#threads.archive(chat.id); // nothing was started, so there is nothing to show
+      throw error;
+    }
+  }
+
+  /**
+   * Hands the owner's answer to the coordinator in the chat the question came from. A card from a
+   * Telegram chat is answered there by the bridge, with that chat's limits.
+   */
+  #answer(item, block, name, text, canStart) {
+    if (!item.thread_id || item.channel_id) return;
+    const thread = this.#threads.get(item.thread_id);
+    if (thread.kind !== COORDINATOR || thread.archived_at) return;
+    const body = `<${block} ${name}="${item.id}" title="${asAttribute(item.title)}">\n${asData(text)}\n</${block}>`;
+    this.#coordinator.tell(conversationOf(thread), { text: body, canStart });
+    this.#bus.emit("change", { what: "threads" });
+  }
+}

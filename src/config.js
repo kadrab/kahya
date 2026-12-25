@@ -27,7 +27,9 @@ export function loadConfig(env = process.env) {
     userHome: os.homedir(), // where the user's own CLIs keep their skills
     telegramApi: env.KAHYA_TELEGRAM_API || "https://api.telegram.org", // or a Bot API server of your own
     cli: fileURLToPath(new URL("../bin/kahya.js", import.meta.url)),
+    imageDir: fileURLToPath(new URL("../image", import.meta.url)), // what the agent image is built from
     port: Number(env.KAHYA_PORT || 4700),
+    guestAddress: guestAddress(env.KAHYA_GUEST_ADDRESS), // where other people's agents ask for a board; off when empty
     image: env.KAHYA_IMAGE || "kahya-agent:latest",
     prefix: env.KAHYA_PREFIX || "kahya",
     uiToken: persistentSecret(path.join(home, "ui-token")),
@@ -35,6 +37,12 @@ export function loadConfig(env = process.env) {
     /** The folder mounted as /work in the account's container. */
     accountWorkDir: (account) => path.join(dirs.work, account.workspace_id, account.id),
   };
+}
+
+/** "host:port", as the owner chose it. Without it the guest server is not started. */
+function guestAddress(text) {
+  const found = /^(.+):(\d{2,5})$/.exec(String(text ?? "").trim());
+  return found ? { host: found[1], port: Number(found[2]) } : null;
 }
 
 export const newSecret = () => crypto.randomBytes(24).toString("hex");

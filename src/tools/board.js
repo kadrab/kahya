@@ -17,7 +17,7 @@ type Card = { id: number; workspace: string; project?: string; title: string; ty
  * putting a question to the owner. What a caller may see and change is decided by `caller`.
  * @returns {import("./delegation.js").Tool[]}
  */
-export function boardTools({ board, registry }, caller) {
+export function boardTools({ board, registry, ownerJobs }, caller) {
   const view = (card) => describeCard(card, registry);
   return [
     {
@@ -84,9 +84,37 @@ export function boardTools({ board, registry }, caller) {
       name: "ask_owner",
       description:
         "Puts a card in front of the user with one question that only they can decide. The card waits there until they answer in Kahya; nobody else can move it on.",
-      input: { card: z.number().int(), question: z.string().min(1).max(1000) },
+      input: {
+        card: z.number().int(),
+        question: z.string().min(1).max(1000),
+        suggestion: z
+          .string()
+          .max(1000)
+          .optional()
+          .describe("The answer you would give; the user can approve it with one click"),
+      },
       returns: "Card",
-      run: ({ card, question }) => view(board.ask(card, question, caller)),
+      run: ({ card, question, suggestion }) => view(board.ask(card, { question, suggestion }, caller)),
+    },
+    {
+      name: "ask_owner_to_do",
+      description:
+        "Leaves the user a job that only a person can do by hand: a secret to put on a server, an account to create, a setting outside the project. Give exact steps. The user says when it is done.",
+      input: {
+        workspace: z.string().describe("Workspace id"),
+        title: z.string().min(1).max(160).describe("What has to be done, in one line"),
+        why: z.string().max(2000).optional().describe("What depends on it"),
+        steps: z
+          .array(z.string().max(2000))
+          .max(12)
+          .optional()
+          .describe("One step per entry, commands and file paths exact"),
+      },
+      returns: '{ id: number; title: string; status: "waiting" }',
+      run: (input) => {
+        const { id, title, status } = ownerJobs.add(input, caller);
+        return { id, title, status };
+      },
     },
   ];
 }

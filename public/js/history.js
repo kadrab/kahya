@@ -1,7 +1,7 @@
 import { h, api, app, go, time, markdown, wsOf } from "./lib.js";
 import { splitter } from "./panes.js";
 import { pinButton } from "./pins.js";
-import { report } from "./tasks.js";
+import { report } from "./run.js";
 
 const SEARCH_DELAY_MS = 350;
 const KINDS = { task: "Task", coordinator: "Coordinator chat", telegram: "Telegram chat" };

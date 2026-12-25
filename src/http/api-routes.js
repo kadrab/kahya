@@ -20,6 +20,7 @@ export function apiRoutes(app, services) {
   telegramRoutes(app, services);
   boardRoutes(app, services);
   pinRoutes(app, services);
+  inboxRoutes(app, services);
 }
 
 const done = (action) => async (request) => {
@@ -110,6 +111,8 @@ function taskRoutes(app, { tasks, taskService, runner, fleet }) {
       .map((turn) => ({ ...turn, events: tasks.events(turn.id), event_count: tasks.eventCount(turn.id) })),
   }));
   app.get("/api/tasks/:id/diff", async ({ params }) => diffView(await taskService.diff(params.id)));
+  app.get("/api/tasks/:id/files", async ({ params, query }) => taskService.files(params.id, query.path || ""));
+  app.get("/api/tasks/:id/file", async ({ params, query }) => taskService.file(params.id, query.path || ""));
   app.post("/api/tasks/:id/continue", async ({ params, body }) => taskService.continue(params.id, body.prompt));
   app.post(
     "/api/tasks/:id/cancel",
@@ -127,19 +130,27 @@ function taskRoutes(app, { tasks, taskService, runner, fleet }) {
   );
 }
 
-function chatRoutes(app, { chat, coordinator }) {
-  app.get("/api/chat", async () => chat.recent());
-  app.post(
-    "/api/chat",
-    done(({ body }) => coordinator.ask(body.text)),
+/** The user's chats: with the coordinator, or with one account directly. */
+function chatRoutes(app, { chats, threads, accounts }) {
+  app.post("/api/chats", async ({ body }) => chats.send(body));
+  app.get("/api/chats/:id", async ({ params }) => chats.view(params.id));
+  app.post("/api/chats/:id", async ({ params, body }) => chats.send({ ...body, thread: params.id }));
+  app.patch(
+    "/api/chats/:id",
+    done(({ params, body }) => threads.update(params.id, body)),
+  );
+  app.delete(
+    "/api/chats/:id",
+    done(({ params }) => threads.archive(params.id)),
   );
   app.post(
-    "/api/chat/stop",
-    done(() => coordinator.stop()),
+    "/api/chats/:id/stop",
+    done(({ params }) => chats.stop(params.id)),
   );
+  app.get("/api/accounts/:id/processes", async ({ params }) => accounts.processes(params.id));
   app.post(
-    "/api/chat/new",
-    done(() => coordinator.startNewConversation()),
+    "/api/accounts/:id/processes/:pid/stop",
+    done(({ params }) => accounts.stopProcess(params.id, Number(params.pid))),
   );
 }
 
@@ -230,7 +241,7 @@ function pinRoutes(app, { pins }) {
   app.post("/api/pin-folders", async ({ body }) => pins.addFolder(body));
   app.patch(
     "/api/pin-folders/:id",
-    done(({ params, body }) => pins.renameFolder(params.id, body.name)),
+    done(({ params, body }) => pins.updateFolder(params.id, body)),
   );
   app.delete(
     "/api/pin-folders/:id",
@@ -238,10 +249,37 @@ function pinRoutes(app, { pins }) {
   );
 }
 
+/** What waits for the owner, and the owner's answers. */
+function inboxRoutes(app, { inbox, ownerJobs, guests, agentImage }) {
+  app.post(
+    "/api/image/build",
+    done(() => agentImage.build()),
+  );
+  app.get("/api/inbox", async () => inbox.list());
+  app.post(
+    "/api/jobs/:id",
+    done(({ params, body }) => ownerJobs.settle(params.id, body)),
+  );
+  app.get("/api/guests", async () => guests.granted());
+  app.post(
+    "/api/guests/:id/grant",
+    done(({ params, body }) => guests.grant(params.id, body)),
+  );
+  app.post(
+    "/api/guests/:id/refuse",
+    done(({ params }) => guests.refuse(params.id)),
+  );
+  app.delete(
+    "/api/guests/:id",
+    done(({ params }) => guests.revoke(params.id)),
+  );
+}
+
 const NAV_CHATS = 8;
 
 async function describeState(services) {
   const { registry, engines, skills, tasks, runner, runtime, coordinator, clients, audit, board, pins } = services;
+  const { threads, inbox, config, agentImage } = services;
   const accounts = registry.accounts().map(async (account) => ({
     ...account,
     auth: parseOrNull(account.auth),
@@ -265,6 +303,10 @@ async function describeState(services) {
     coordBusy: !!coordinator.currentTurn,
     decisions: board.waiting(),
     pins: pins.list(),
+    threads: threads.list(),
+    waiting: inbox.count(),
+    guestAddress: config.guestAddress,
+    image: await agentImage.status(),
   };
 }
 

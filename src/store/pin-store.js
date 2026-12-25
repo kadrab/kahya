@@ -15,22 +15,23 @@ export class PinStore {
     return this.#db.get("SELECT * FROM pin_folders WHERE id=?", id);
   }
 
-  addFolder(workspaceId, name) {
+  addFolder(workspaceId, name, projectId = null) {
     const { lastInsertRowid } = this.#db.run(
-      "INSERT INTO pin_folders(workspace_id,name,created_at) VALUES(?,?,?)",
-      ...[workspaceId, name, Date.now()],
+      "INSERT INTO pin_folders(workspace_id,name,project_id,created_at) VALUES(?,?,?,?)",
+      ...[workspaceId, name, projectId, Date.now()],
     );
     return Number(lastInsertRowid);
   }
 
-  renameFolder(id, name) {
-    this.#db.run("UPDATE pin_folders SET name=? WHERE id=?", name, id);
+  updateFolder(id, { name, projectId }) {
+    this.#db.run("UPDATE pin_folders SET name=?, project_id=? WHERE id=?", name, projectId, id);
   }
 
   /** What was in the folder stays pinned, directly under the workspace. */
   removeFolder(id) {
     this.#db.transaction(() => {
       this.#db.run("UPDATE pins SET folder_id=NULL WHERE folder_id=?", id);
+      this.#db.run("UPDATE threads SET folder_id=NULL WHERE folder_id=?", id);
       this.#db.run("DELETE FROM pin_folders WHERE id=?", id);
     });
   }

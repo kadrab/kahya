@@ -1,6 +1,6 @@
 import { $ } from "./lib.js";
 import { notifyFinished } from "./notifications.js";
-import { eventLine } from "./tasks.js";
+import { eventLine } from "./run.js";
 
 const RECONNECT_MS = 2000;
 

@@ -9,7 +9,7 @@ const GUARDS = {
 };
 
 /** Where Kahya is driven from: the user's own CLIs and the optional coordinator chat. */
-export function clientsPage() {
+export async function clientsPage() {
   const { clients } = app.state;
   return h(
     ".page",
@@ -29,6 +29,54 @@ export function clientsPage() {
           ),
     ),
     coordinatorSection(),
+    guestSection(await api("/guests")),
+  );
+}
+
+/** Agents of other people that were let onto a board, and where they ask. */
+function guestSection(guests) {
+  const address = app.state.guestAddress;
+  const revoke = (guest) =>
+    act(async () => {
+      if (!confirm(`Take the board away from "${guest.name}"? Its key stops working at once.`)) return;
+      await api("/guests/" + guest.id, undefined, "DELETE");
+      await app.refresh();
+    });
+  return h(
+    "section.block",
+    {},
+    h(".block-head", {}, h("h2", {}, "Guests of the boards")),
+    h(
+      "p.mute",
+      {},
+      address
+        ? `Other people's agents ask at http://${address.host}:${address.port} with "kahya board join". You allow each one under Tasks.`
+        : "Off. To let other people's agents ask for a board, start Kahya with KAHYA_GUEST_ADDRESS set to the address it should listen on, for example 127.0.0.1:4710. That address serves the board and nothing else.",
+    ),
+    guests.map((guest) =>
+      h(
+        "article.account",
+        { color: wsOf(guest.workspace_id).color },
+        h(
+          "header",
+          {},
+          h(
+            ".grow",
+            {},
+            h("h3", {}, guest.name),
+            h(
+              "p.mute",
+              {},
+              `Board of ${wsOf(guest.workspace_id).name}, ${guest.access === "write" ? "reading and writing" : "reading"}`,
+            ),
+            guest.last_seen_at
+              ? h("span.status.ok", {}, `Last used ${time(guest.last_seen_at)}`)
+              : h("span.status.idle", {}, "Not used yet"),
+          ),
+          h("button", { onclick: revoke(guest) }, "Revoke"),
+        ),
+      ),
+    ),
   );
 }
 

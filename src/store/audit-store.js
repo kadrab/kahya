@@ -1,4 +1,5 @@
-const CHAT_COLUMNS = "c.id, c.kind, c.title, c.workspace_id, c.workspace_name, c.task_id, c.started_at, c.updated_at";
+const CHAT_COLUMNS =
+  "c.id, c.kind, c.ref, c.title, c.workspace_id, c.workspace_name, c.task_id, c.started_at, c.updated_at";
 
 /** SQL of the audit log: chats, their messages, and the two indexes a search reads. */
 export class AuditStore {
@@ -104,7 +105,7 @@ export class AuditStore {
     if (!ids.length) return [];
     return this.#db.all(
       `SELECT m.id, m.chat_id, m.role, m.actor, m.kind, m.text, m.at,
-              c.title, c.kind chat_kind, c.workspace_id, c.workspace_name, c.task_id
+              c.title, c.kind chat_kind, c.ref, c.workspace_id, c.workspace_name, c.task_id
        FROM messages m JOIN chats c ON c.id = m.chat_id WHERE m.id IN (${ids.map(() => "?").join(",")})`,
       ...ids,
     );

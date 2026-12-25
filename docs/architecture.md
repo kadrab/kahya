@@ -215,7 +215,8 @@ Defined once in `src/tools`, each bound to the `Caller` it is created for.
 | `reply_in_channel(text, reply_to)`                                       | Write in the Telegram chat a reply belongs to          |
 | `get_board(workspace)`, `get_card(card)`                                 | The board with its standard; one card with its notes   |
 | `add_card`, `update_card`, `comment_on_card`                             | Keep the board                                         |
-| `ask_owner(card, question)`                                              | Put a card in front of the user for a decision         |
+| `ask_owner(card, question, suggestion)`                                  | Put a card in front of the user for a decision         |
+| `ask_owner_to_do(workspace, title, why, steps)`                          | Leave the user a job only a person can do by hand      |
 
 `dispatch` also takes `card`: the task then starts in the card's workspace and the card follows it.
 
@@ -300,9 +301,31 @@ sequenceDiagram
 | `tools`    | `board.js`            | The board tools of a coordinator                              |
 | `public`   | `board.js`, `card.js` | The lanes and the open card; `board-dialogs.js` for the forms |
 
+## Chats
+
+Every conversation is a chat (`threads`), with the tasks it led to under it (`tasks.thread_id`). There are three kinds: with the coordinator, with one account directly (the chat then stands for one task and its follow-ups), and a Telegram chat that is followed.
+
+- **One workspace per chat.** A chat started for a workspace is bound to it. One that leaves the choice to the coordinator is bound by the first task it starts: `CoordinatorTurn` takes that workspace for the rest of the reply (`binds`), `ThreadService` writes it to the chat, and every later reply is created with it. Three triggers hold the database to the same rule: a task cannot be inserted into or moved to a chat of another workspace, and a chat's workspace cannot change.
+- **A memory per chat.** The coordinator keeps one CLI session per conversation (`thread:<id>`, `telegram:<id>`), so what was said in one chat is not in the memory that answers another. The rules of a chat (`chatBrief`) go in front of every turn, and a `[USER]` line keeps them apart from what the user wrote.
+- **Tasks find their chat.** A task started by a reply carries the chat of that reply. One that comes without a chat, from the board or from a CLI of the user, gets a chat of its own, and a review joins the chat of what it reviews (`ThreadService`, on `task-queued`).
+- **Answers go back.** A decision on a card and a job done by hand are handed to the coordinator in the chat they came from, as `<owner_decision>` and `<owner_done>` blocks (`ChatService`); for a Telegram chat the bridge does it, with that chat's limits.
+- **The update of an older database** turns the single chat there was into one chat, gives every Telegram chat one, and gives every other task a chat of its own.
+
+### What waits for the user
+
+`OwnerInbox` gathers four lists and settles none of them itself: cards in `decision` (`BoardService`), jobs to do by hand (`OwnerJobs`, table `owner_jobs`), tasks whose changes wait for approval, and agents that ask for a board (`GuestService`). A card carries the answer its asker suggests (`board_cards.suggestion`), so approving is one click. Only the user settles any of them (`Caller.decides`).
+
+### Beside a chat
+
+The panel is the page's own: which tabs are open is kept in the browser. What it shows comes from a few calls. `GET /api/tasks/:id/files` and `/file` read a task's copy through `copy-files.js`, which resolves a path first and refuses one that ends up outside the copy, since an agent can leave a link there. `/tty/:account?mode=shell&task=` opens a shell in the container of the account that ran the task, in that task's folder. `GET /api/accounts/:id/processes` lists what runs in a container without starting it, and a process is ended with `kill` inside the container.
+
+### Guests of the boards
+
+`createGuestApp` is a second server with four routes, started only when `KAHYA_GUEST_ADDRESS` is set. An agent asks (`POST /join`) and gets a code to read to the owner and a secret, of which only a hash is stored. Until the owner allows it, for one workspace and for reading or also writing, the secret opens nothing; a request nobody answers ends after 15 minutes. A granted guest acts as a `GuestCaller`: it sees one workspace, cannot start work or read a task, a report or a chat, and never decides. It gets the board tools only, bound to its workspace (`guestTools`), through the same script sandbox as a connected CLI.
+
 ## The menu
 
-Under each workspace the menu shows what the user pinned, in folders the user made (`pins`, `pin_folders`), instead of the workspace's accounts; those are on the workspace's page, and the menu only says in a word when one runs or needs a login. `PinService` keeps a pin under the workspace its thing belongs to and only in a folder of that workspace, which a composite foreign key repeats in the database. What can be pinned is a list of lookups by kind in `pin-targets.js` (a task, a card, a chat of the history, a Telegram chat); each returns the workspace and the current name, so a pin is renamed with its thing and is shown as gone when that no longer exists. Folders have one level and pins keep the order in which they were pinned.
+The menu shows each workspace with its chats, in folders the user made (`pin_folders`), and the things they pinned (`pins`). A chat is in the folder the user put it in, or else in the folder that collects its project (`pin_folders.project_id`). A chat and a pin stay under their own workspace and go only into a folder of it, which composite foreign keys repeat in the database. What can be pinned is a list of lookups by kind in `pin-targets.js`. The accounts of a workspace are on its own page; the menu says in a word when one runs or needs a login. The search asks the audit log, and a found conversation leads to its chat.
 
 ## Scripting
 
@@ -341,7 +364,10 @@ Users can define a simple CLI in the UI. For full support, add an adapter in `sr
 ## Known gaps
 
 - The proxy cannot tell what is sent to an allowed host, and only HTTP and HTTPS can leave; git over SSH does not work in a container.
-- The built-in coordinator uses one conversation for all workspaces until the user starts a new one. A Telegram chat has its own.
+- A chat with the coordinator that has not started a task yet belongs to no workspace, so until then its memory could hold a question about any of them. From its first task on it is bound.
+- A task that is running cannot be written to; the user can stop it and write once it ended.
+- The address for guests of the boards is set when Kahya starts (`KAHYA_GUEST_ADDRESS`) and speaks plain HTTP. Anything beyond the own computer or a private network needs a tunnel or a VPN that encrypts.
+- The desktop app is not signed, so macOS does not let it install its own updates, and its installers and Windows and Linux as a whole were not run yet (see [desktop.md](desktop.md)).
 - Telegram messages that wait for the coordinator when the server stops are kept and shown, but not answered afterwards. Edited messages are not followed and files are not fetched; a photo is noted as `[photo]` with its caption.
 - In a group, Telegram decides what a bot sees: all messages only without privacy mode or as an administrator, and those of other bots only in some cases (bot-to-bot communication, since Bot API 10.0). A channel delivers every post.
 - A bot that is connected for the first time delivers what was written in the last 24 hours, as if it were new.

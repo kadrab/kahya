@@ -1,10 +1,12 @@
 {
   "name": "kahya",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Run several AI coding CLIs side by side in Docker, one container per account, and route each task to the right workspace.",
   "license": "MIT",
+  "homepage": "https://github.com/kadrab/kahya",
   "private": true,
   "type": "module",
+  "main": "desktop/main.js",
   "bin": {
     "kahya": "bin/kahya.js"
   },
@@ -18,7 +20,56 @@
     "image:ensure": "docker image inspect ${KAHYA_IMAGE:-kahya-agent:latest} >/dev/null 2>&1 || npm run image",
     "test": "node --test",
     "lint": "eslint . && prettier --check .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "desktop": "electron .",
+    "dist": "electron-builder --publish never"
+  },
+  "build": {
+    "appId": "dev.kahya.app",
+    "productName": "Kahya",
+    "asar": false,
+    "files": [
+      "bin/**",
+      "desktop/**",
+      "image/**",
+      "public/**",
+      "src/**",
+      "package.json",
+      "LICENSE"
+    ],
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "kadrab",
+        "repo": "kahya"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        "dmg",
+        "zip"
+      ]
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "linux": {
+      "category": "Development",
+      "target": [
+        "AppImage"
+      ]
+    }
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",
@@ -29,12 +80,15 @@
     "@xterm/xterm": "^6.0.0",
     "better-sqlite3": "^13.2.0",
     "dockerode": "^5.0.1",
+    "electron-updater": "^6.8.11",
     "fastify": "^5.12.10",
     "quickjs-emscripten": "^0.32.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "eslint": "^9.39.5",
     "globals": "^17.15.1",
     "prettier": "^3.10.3"

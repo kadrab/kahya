@@ -35,7 +35,10 @@ function nextStep({ messages, tools = [] }) {
   const lastUser = messages.findLastIndex((message) => message.role === "user");
   const context = {
     tool,
-    user: textOf(messages[lastUser] || {}).replace(/^"|"\s*$/g, ""), // OpenCode quotes the prompt
+    // OpenCode quotes the prompt, and Kahya puts the rules of a chat in front of what the user wrote.
+    user: textOf(messages[lastUser] || {})
+      .replace(/^"|"\s*$/g, "")
+      .replace(/^\[CHAT\][\s\S]*?\[USER\]\\?n?\s*/, ""),
     results: messages.slice(lastUser + 1).filter((message) => message.role === "tool"),
     folder: /task-\d+/.exec(messages.map(textOf).join(" "))?.[0],
   };
@@ -65,6 +68,8 @@ http
   .createServer(async (request, response) => {
     if (request.url.endsWith("/models")) return response.end(JSON.stringify({ data: [{ id: "fake" }] }));
     const body = Buffer.concat(await request.toArray()).toString();
+    // A browser or a health check that looks at this port sends no chat; it must not end the server.
+    if (!body.trim().startsWith("{")) return response.writeHead(404).end();
     streamStep(response, nextStep(JSON.parse(body)));
   })
   .listen(PORT, "127.0.0.1", () => console.log(`Fake model: http://127.0.0.1:${PORT}/v1`));

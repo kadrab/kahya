@@ -62,6 +62,11 @@ export class BoardService {
     return this.#store.waiting();
   }
 
+  /** The cards that wait for the owner, of every workspace, and what the owner decided lately. */
+  decisions(limit) {
+    return { waiting: this.#store.waitingCards(), given: this.#store.decided(limit) };
+  }
+
   // --- writing
   /** A card that comes out of a chat remembers the chat, so the owner's decision can go back there. */
   add({ workspace: workspaceId, stage = "inbox", requested_by: requestedBy = "", ...input }, caller = userCaller) {
@@ -71,7 +76,8 @@ export class BoardService {
     const fields = this.#checked(workspace, { title: "", body: "", type: "", priority: "normal", ...input });
     const id = this.#store.addCard({
       ...{ project_id: null, ...fields, workspace_id: workspace.id, stage },
-      ...{ source: caller.source, channel_id: caller.channelId, requested_by: clip(String(requestedBy), NAME_LENGTH) },
+      ...{ source: caller.source, channel_id: caller.channelId, thread_id: caller.threadId ?? null },
+      requested_by: clip(String(requestedBy), NAME_LENGTH),
     });
     return this.#written(id, caller);
   }
@@ -83,7 +89,7 @@ export class BoardService {
     const moved = stage !== undefined && stage !== card.stage;
     if (moved) requireStage(stage, caller);
     // The question belongs to the wait; once the card moves on, the notes keep it.
-    this.#store.updateCard(card.id, { ...fields, ...(moved && { stage, question: "" }) });
+    this.#store.updateCard(card.id, { ...fields, ...(moved && { stage, question: "", suggestion: "" }) });
     if (moved) this.#note(card.id, caller, "moved", `Moved to ${this.#stageName(card, stage)}`);
     return this.#written(card.id, caller);
   }
@@ -95,13 +101,19 @@ export class BoardService {
     return this.#written(card.id, caller);
   }
 
-  /** Puts a card in front of the owner with one question. Nobody else can move it on from there. */
-  ask(id, question, caller = userCaller) {
+  /**
+   * Puts a card in front of the owner with one question, and the answer the asker would suggest.
+   * Nobody else can move it on from there.
+   */
+  ask(id, { question, suggestion = "" }, caller = userCaller) {
     const card = this.#open(id, caller);
     caller.authorizeCard(card.workspace_id);
     const text = requireText(question, "The question is empty");
-    this.#store.updateCard(card.id, { stage: DECISION, question: text });
-    this.#note(card.id, caller, "question", text);
+    const advice = String(suggestion ?? "")
+      .trim()
+      .slice(0, NOTE_LENGTH);
+    this.#store.updateCard(card.id, { stage: DECISION, question: text, suggestion: advice });
+    this.#note(card.id, caller, "question", advice ? `${text}\nSuggested: ${advice}` : text);
     return this.#written(card.id, caller);
   }
 
@@ -118,7 +130,7 @@ export class BoardService {
     const answer = dropped ? String(text).trim() || "Dropped." : requireText(text, "Write your decision first");
     this.#note(card.id, caller, DECISION, answer);
     if (dropped) this.#store.archiveCard(card.id);
-    else this.#store.updateCard(card.id, { stage: "ready", question: "" });
+    else this.#store.updateCard(card.id, { stage: "ready", question: "", suggestion: "" });
     this.#bus.emit("card-decided", { card, text: answer, dropped });
     return this.#written(card.id, caller);
   }
@@ -143,7 +155,7 @@ export class BoardService {
       caller,
     );
     this.#store.link(card, task.id);
-    this.#store.updateCard(card.id, { stage: "doing", question: "" });
+    this.#store.updateCard(card.id, { stage: "doing", question: "", suggestion: "" });
     const account = this.#registry.account(task.account_id).name;
     this.#note(card.id, caller, "assigned", `Task #${task.id} went to ${account}.`);
     this.#written(card.id, caller);
@@ -236,7 +248,7 @@ export class BoardService {
   }
 
   #note(cardId, caller, kind, text) {
-    this.#store.addNote(cardId, { author: caller.source, kind, text: text.slice(0, NOTE_LENGTH) });
+    this.#store.addNote(cardId, { author: caller.author ?? caller.source, kind, text: text.slice(0, NOTE_LENGTH) });
   }
 
   #written(id, caller) {

@@ -247,9 +247,9 @@ function thread(chat) {
 
 /** The bot's own posts stand on the right without a picture, everyone else on the left with theirs. */
 function runOf(m, bubbles, tint) {
-  if (m.direction === "out") return h(".run.out", {}, bubbles);
+  if (m.direction === "out") return h(".speech.out", {}, bubbles);
   return h(
-    `.run.in${tint ? "." + tint : ""}${m.level === "ignore" ? ".unheard" : ""}`,
+    `.speech.in${tint ? "." + tint : ""}${m.level === "ignore" ? ".unheard" : ""}`,
     {},
     face(m.sender_name, tint),
     bubbles,

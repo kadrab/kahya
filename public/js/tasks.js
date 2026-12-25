@@ -1,341 +1,265 @@
-import {
-  h,
-  api,
-  app,
-  act,
-  toast,
-  badge,
-  select,
-  fold,
-  draftArea,
-  markdown,
-  icon,
-  go,
-  time,
-  num,
-  workspaces,
-  accountsIn,
-  wsOf,
-  accOf,
-  pausedUntil,
-} from "./lib.js";
-import { splitter } from "./panes.js";
-import { pinButton } from "./pins.js";
+import { h, api, app, act, go, toast, time, select, draftArea, workspaces, wsOf, accOf, threadOf } from "./lib.js";
 
-let filter = "";
-export const showAccount = (id) => {
-  filter = "account:" + id;
-  go("#/tasks");
+let tab = "waiting";
+let only = ""; // a workspace id, or all of them
+const ASKED_BY = {
+  coordinator: "Coordinator",
+  client: "A connected CLI",
+  guest: "A guest of the board",
+  user: "You",
+  kahya: "Kahya",
 };
 
+/**
+ * What waits for the user, in one place: decisions, jobs to do by hand, changes to approve and
+ * agents that ask for a board. With a task id it leads on to that task, next to its chat.
+ */
 export async function tasksPage(id) {
-  const [kind, value] = filter.split(":");
-  const [list, task] = await Promise.all([
-    api("/tasks" + (filter ? `?${kind}=${encodeURIComponent(value)}` : "")),
-    id ? detail(id).catch((e) => h("section.detail", {}, h("p.bad", {}, e.message))) : null,
-  ]);
-  const options = [
-    ["", "All tasks"],
-    ...workspaces().flatMap((w) => [
-      ["workspace:" + w.id, w.name],
-      ...accountsIn(w.id).map((a) => ["account:" + a.id, `${w.name}, ${a.name}`]),
-    ]),
-  ];
+  if (id) return leadTo(id);
+  const inbox = await api("/inbox");
+  const mine = (item) => !only || item.workspace_id === only;
+  const lists = {
+    decisions: inbox.decisions.filter(mine),
+    jobs: inbox.jobs.filter(mine),
+    approvals: inbox.approvals.filter(mine),
+    requests: only ? [] : inbox.requests,
+  };
+  const waiting = Object.values(lists).flat().length;
+  const given = inbox.given.decisions.filter(mine).length + inbox.given.jobs.filter(mine).length;
+  const pick = (name) => () => {
+    tab = name;
+    app.render();
+  };
+  const tabButton = (name, label) =>
+    h("button.tab-pick", { "aria-pressed": String(tab === name), onclick: pick(name) }, label);
   return h(
-    ".tasks-page" + (id ? ".has-detail" : ""),
-    {},
+    ".page.inbox",
+    { "data-scroll": "inbox" },
+    h("header.page-head", {}, h("h1", {}, "Tasks")),
+    h("p.lead", {}, "What waits for you. Each item also shows in the chat it came from."),
     h(
-      "section.list",
-      { "data-scroll": "list" },
+      ".toolbar",
+      {},
+      tabButton("waiting", `Waiting (${waiting})`),
+      tabButton("given", `Given (${given})`),
+      h("span.grow"),
       h(
-        "header.list-head",
+        "label.pick",
         {},
-        h("h1", {}, "Tasks"),
-        select(options, filter, {
-          "aria-label": "Filter tasks",
-          onchange: (e) => {
-            filter = e.target.value;
-            app.render();
-          },
+        "Workspace",
+        select([["", "All workspaces"], ...workspaces().map((area) => [area.id, area.name])], only, {
+          "data-hold": true,
+          onchange: (event) => ((only = event.target.value), event.target.blur(), app.render()),
         }),
       ),
-      list.length
-        ? list.map((t) => row(t, id))
-        : h("p.mute.pad", {}, filter ? "No tasks match this filter." : "No tasks yet. Send the first one from Chat."),
     ),
-    splitter("list"),
-    task ||
-      h("section.detail.empty", {}, h("p.mute", {}, "Pick a task on the left to see its prompt, output and changes.")),
+    tab === "waiting" ? waitingLists(lists) : givenLists(inbox.given, mine),
   );
 }
 
-const row = (t, current) =>
+/** Old links name a task; it is shown next to its chat now. */
+async function leadTo(id) {
+  const task = await api("/tasks/" + id).catch(() => null);
+  if (task?.thread_id) go(`#/chat/${task.thread_id}/${task.id}`);
+  return h(".page", {}, h("p.mute", {}, task ? "Opening the task…" : "Task not found."));
+}
+
+const section = (title, items, render, empty) =>
   h(
-    "button.row",
-    {
-      color: wsOf(t.workspace_id).color,
-      "aria-current": String(t.id) === current && "true",
-      onclick: () => go("#/tasks/" + t.id),
-    },
-    h("strong", {}, t.title),
-    h("span.mute", {}, `${wsOf(t.workspace_id).name}, ${accOf(t.account_id).name}`),
-    badge(t),
+    "section.block",
+    {},
+    h(".block-head", {}, h("h2", {}, title, " ", h("span.mute", {}, String(items.length)))),
+    items.length ? items.map(render) : h("p.mute", {}, empty),
   );
 
-async function detail(id) {
-  const [task, diff] = await Promise.all([
-    api("/tasks/" + id),
-    api(`/tasks/${id}/diff`).catch((e) => ({ files: [], error: e.message })),
-  ]);
-  const account = accOf(task.account_id);
-  const live = ["queued", "running"].includes(task.status);
-  const frozen = readOnlyReason(task);
-  const canAct = !live && !frozen;
-  const hasChanges = diff.files.length > 0 && !task.reviews_task_id;
+function waitingLists({ decisions, jobs, approvals, requests }) {
+  const pressing = decisions.filter((card) => ["urgent", "high"].includes(card.priority));
+  const rest = decisions.filter((card) => !pressing.includes(card));
   return h(
-    "section.detail",
-    { color: wsOf(task.workspace_id).color, "data-scroll": "detail-" + id },
-    detailHead(task, live),
-    task.turns.map((t) => turn(t, account, task)),
-    diff.error && h("p.bad", {}, diff.error),
-    hasChanges && changes(id, diff.files),
-    hasChanges && canAct && !task.applied_at && approval(task, diff),
-    task.applied_at && canAct && applied(task),
-    canAct && followUp(id, account),
-    frozen && h("p.mute", {}, frozen),
-  );
-}
-
-/** Why nothing more can be done with a task, or nothing when it can still be worked on. */
-function readOnlyReason(task) {
-  if (app.state.removedProjects.some((project) => project.id === task.project_id))
-    return "The project was removed from this workspace, so this task can only be read.";
-  if (app.state.removedAccounts.some((account) => account.id === task.account_id))
-    return "The account of this task was deleted with its copies, so this task can only be read.";
-  return "";
-}
-
-function detailHead(task, live) {
-  const stop = act(() => api(`/tasks/${task.id}/cancel`, {}));
-  const project = [...app.state.projects, ...app.state.removedProjects].find((p) => p.id === task.project_id);
-  return h(
-    "header.detail-head",
+    ".inbox-columns",
     {},
     h(
-      ".detail-title",
+      ".inbox-main",
       {},
-      h("h1", {}, task.title),
-      live && h("button", { onclick: stop }, "Stop"),
-      pinButton("task", task.id),
-      h("button.quiet.square", { "aria-label": "Back to the list", onclick: () => go("#/tasks") }, icon("close")),
-    ),
-    h(
-      "dl.facts",
-      {},
-      fact("Status", badge(task)),
-      fact("Workspace", h("span.area", {}, h("i.swatch"), wsOf(task.workspace_id).name)),
-      fact("Account", accOf(task.account_id).name),
-      fact("Project", project?.name || "None"),
-      fact("Sent by", sender(task)),
-      task.profile && fact("Works as", app.state.profiles.find((p) => p.id === task.profile)?.name || task.profile),
-      task.skills.length > 0 && fact("Skills", task.skills.join(", ")),
-      task.reviews_task_id && fact("Reviews", taskLink(task.reviews_task_id)),
-      task.reviews.length > 0 &&
-        fact(
-          "Reviewed in",
-          task.reviews.map((review) => taskLink(review.id)),
-        ),
-      task.reason && fact("Why this account", task.reason),
-    ),
-  );
-}
-
-function sender({ source, client_id: clientId }) {
-  if (source === "client") return app.state.clients.find((c) => c.id === clientId)?.name || clientId;
-  return { user: "You", coordinator: "Coordinator" }[source];
-}
-
-function approval(task, { tree, files: { length: count } }) {
-  const apply = act(async () => {
-    const { files } = await api(`/tasks/${task.id}/apply`, { tree }).catch((error) => {
-      app.render(); // the changes may be newer than what is on screen
-      throw error;
-    });
-    toast(`${files} ${files === 1 ? "file" : "files"} applied to the project. Nothing was committed.`);
-  });
-  const dismiss = act(async () => {
-    await api(`/tasks/${task.id}/close`, {});
-    toast("Removed from the approval list. The changes are kept here.");
-  });
-  const note = ` Not in your project yet${task.closed_at ? "; removed from the approval list" : ""}.`;
-  return h(
-    ".approve",
-    {},
-    h("p", {}, h("strong", {}, `${count} ${count === 1 ? "file" : "files"} changed.`), note),
-    reviewButton(task),
-    !task.closed_at && h("button", { onclick: dismiss }, "Dismiss"),
-    h("button.main", { onclick: apply }, "Apply to project"),
-  );
-}
-
-function applied(task) {
-  const undo = act(async () => {
-    await api(`/tasks/${task.id}/undo`, {});
-    toast("The changes were taken out of the project. They are kept here.");
-  });
-  return h(
-    ".approve",
-    {},
-    h("p", {}, h("strong", {}, "Applied to the project."), " Undo works as long as the same lines have not changed."),
-    h("button", { onclick: undo }, "Undo"),
-  );
-}
-
-const taskLink = (id) => h("button.link", { onclick: () => go("#/tasks/" + id) }, `Task ${id}`);
-
-/** Another account of the workspace looks at the changes; with several, the user picks one. */
-function reviewButton(task) {
-  const others = accountsIn(task.workspace_id).filter((account) => account.id !== task.account_id);
-  if (!others.length) return null;
-  const start = (account) =>
-    act(async () => {
-      const review = await api(`/tasks/${task.id}/review`, { account: account.id });
-      toast(`${account.name} reviews the changes in task ${review.id}.`);
-      await app.refresh();
-    });
-  if (others.length === 1) return h("button", { onclick: start(others[0]) }, `Review with ${others[0].name}`);
-  const choose = (event) => {
-    const account = others.find(({ id }) => id === event.target.value);
-    event.target.value = "";
-    return start(account)();
-  };
-  return select([["", "Review with…"], ...others.map(({ id, name }) => [id, name])], "", {
-    "aria-label": "Review with another account",
-    onchange: choose,
-  });
-}
-
-function followUp(id, account) {
-  const key = "task-" + id;
-  const placeholder = `Continue with ${account.name} in the same context`;
-  const area = draftArea(key, { rows: 2, placeholder, "aria-label": "Follow-up message" });
-  const send = act(async () => {
-    await api(`/tasks/${id}/continue`, { prompt: area.value });
-    app.drafts[key] = area.value = "";
-  });
-  return h(".follow", {}, area, h("button", { onclick: send }, "Continue"));
-}
-
-const fact = (k, v) => h("div", {}, h("dt", {}, k), h("dd", {}, v));
-
-/** What an agent with a profile, such as research, hands over is its reply; the report block only sums it up. */
-const answerOf = (output) => output.replace(/<REPORT>[\s\S]*?(<\/REPORT>|$)/g, "").trim();
-
-const findings = (r, task) => {
-  const answer = task.profile && r.status !== "running" ? answerOf(r.output) : "";
-  return answer && h("section.findings", {}, markdown(answer));
-};
-
-function turn(r, a, task) {
-  const facts = [
-    time(r.created_at),
-    r.model || "default model",
-    r.tokens_in + r.tokens_out > 0 && `${num(r.tokens_in)} tokens in, ${num(r.tokens_out)} out`,
-  ]
-    .filter(Boolean)
-    .join(", ");
-  return h(
-    "article.turn",
-    {},
-    h(".ask", {}, h("p", {}, r.prompt)),
-    h(
-      ".answer",
-      {},
-      h("p.mute", {}, `${a.name}, ${facts}`),
-      r.error && h("pre.bad", {}, r.error),
-      findings(r, task),
-      r.report && report(r.report),
-      r.check_status && check(r),
-      r.events.length > 0 &&
-        fold(
-          "out-" + r.id,
-          outputTitle(r),
-          h("pre", { "data-turn": r.id, "data-scroll": "out-" + r.id }, r.events.map(eventLine)),
-          r.status === "running",
-        ),
-      r.status === "running" && !r.events.length && h("pre", { "data-turn": r.id }),
-      r.status === "queued" && h("p.mute", {}, queueNote(a)),
-    ),
-  );
-}
-function outputTitle({ events: { length: shown }, event_count: total }) {
-  if (total > shown) return `Output, last ${shown} of ${total} steps`;
-  return `Full output, ${total} ${total === 1 ? "step" : "steps"}`;
-}
-const queueNote = (account) =>
-  pausedUntil(account)
-    ? `The account reached its usage limit. Starts about ${time(pausedUntil(account))}.`
-    : "Starts when the account finishes its current task.";
-
-/** Run by Kahya itself, so it does not depend on what the agent says. */
-const check = ({ id, check_status: result, check_output: output }) =>
-  h(
-    ".check",
-    {},
-    h(`span.status.${result === "passed" ? "ok" : "bad"}`, {}, `Check ${result}, run by Kahya`),
-    output &&
-      fold("check-" + id, "Check output", h("pre", { "data-scroll": "check-" + id }, output), result === "failed"),
-  );
-
-export const eventLine = (e) =>
-  h("span." + ({ tool: "tool", error: "bad", log: "mute" }[e.kind] || "text"), {}, e.text + "\n");
-
-const NAME = "Title"; // already shown as the name of the task
-const LABELS = [NAME, "Status", "Changes", "Tests", "Open items"];
-export function report(text) {
-  const found = [];
-  for (const l of text.split("\n")) {
-    const m = /^\s*\**([^:*]+)\**:\**\s*(.*)/.exec(l),
-      k = m && LABELS.find((x) => x === m[1].trim());
-    if (k) found.push([k, m[2]]);
-    else if (found.length) found.at(-1)[1] += "\n" + l;
-  }
-  if (!found.length) return markdown(text);
-  return h(
-    "dl.report",
-    {},
-    found
-      .filter(([k]) => k !== NAME)
-      .map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, markdown(v.trim() || "Not stated")))),
-  );
-}
-
-function changes(id, files) {
-  return h(
-    "section.changes",
-    {},
-    h("h2", {}, "Changes"),
-    files.map((f) =>
-      fold(
-        `diff-${id}-${f.file}`,
-        [h("span.file", {}, f.file), h("span.add", {}, "+" + f.add), h("span.del", {}, "−" + f.del)],
-        fileDiff(f),
-        files.length <= 3,
+      h(
+        "section.block",
+        {},
+        h(".block-head", {}, h("h2", {}, "Decisions ", h("span.mute", {}, String(decisions.length)))),
+        pressing.length > 0 && [h("h3.group", {}, "Blocks other work"), pressing.map(decisionCard)],
+        rest.length > 0 && [pressing.length > 0 && h("h3.group", {}, "Can wait"), rest.map(decisionCard)],
+        !decisions.length && h("p.mute", {}, "Nothing waits for a decision."),
       ),
     ),
+    h(
+      ".inbox-side",
+      {},
+      section("To do by hand", jobs, jobCard, "No job waits for your hands."),
+      section("Changes to approve", approvals, approvalCard, "No changes wait for approval."),
+      section("Access requests", requests, requestCard, "No agent asks for a board."),
+    ),
   );
 }
 
-const LINE_CLASS = { "+": ".add", "-": ".del", "@": ".mute" };
-function fileDiff({ patch, binary, truncated }) {
-  if (binary) return h("p.mute", {}, "Binary file; the content is not shown.");
-  if (!patch) return h("p.mute", {}, truncated ? "Too long to show here." : "No text changes.");
-  return [
+const place = (item) => {
+  const thread = item.thread_id && threadOf(item.thread_id);
+  return [wsOf(item.workspace_id).name, thread?.title].filter(Boolean).join(", ");
+};
+const chatLink = (item) => {
+  const thread = item.thread_id && threadOf(item.thread_id);
+  if (!thread) return null;
+  const href = thread.kind === "telegram" ? `#/telegram/${thread.channel_id}` : `#/chat/${thread.id}`;
+  return h("a.link", { href }, "Open the chat");
+};
+
+/** A question that only the user can answer, with the answer the asker would give. */
+export function decisionCard(card) {
+  const key = "decide-" + card.id;
+  const field = draftArea(key, { rows: 2, placeholder: "Write another decision", "aria-label": "Another decision" });
+  const decide = (text) =>
+    act(async () => {
+      await api(`/cards/${card.id}/decision`, { text: text() });
+      app.drafts[key] = "";
+      toast("Decided. It goes back to whoever asked.");
+      await app.refresh();
+    });
+  return h(
+    "article.card.item",
+    { color: wsOf(card.workspace_id).color },
+    h("p.item-meta", {}, h("strong", {}, `D${card.id}`), h("span", {}, place(card))),
+    h("h3", {}, card.question || card.title),
+    card.question && h("p.mute", {}, card.title),
+    card.suggestion && h("p", {}, `Suggested: ${card.suggestion}`),
+    field,
     h(
-      "pre.diff",
+      ".actions",
       {},
-      patch.split("\n").map((line) => h("span" + (LINE_CLASS[line[0]] || ""), {}, line + "\n")),
+      card.suggestion && h("button.main", { onclick: decide(() => card.suggestion) }, "Approve the suggestion"),
+      h(`button${card.suggestion ? "" : ".main"}`, { onclick: decide(() => field.value) }, "Save what I wrote"),
+      h("span.grow"),
+      h("a.link", { href: `#/board/${card.workspace_id}/${card.id}` }, "Open the card"),
+      chatLink(card),
     ),
-    truncated && h("p.mute", {}, "The rest of this file is hidden because it is too long."),
+  );
+}
+
+/** Work only a person can do with their hands, with the steps as they were given. */
+export function jobCard(job) {
+  const key = "job-" + job.id;
+  const note = draftArea(key, { rows: 1, placeholder: "A note, if something differs", "aria-label": "Note" });
+  const settle = (done) =>
+    act(async () => {
+      await api("/jobs/" + job.id, { done, note: note.value });
+      app.drafts[key] = "";
+      toast(done ? "Marked as done. Whoever asked is told." : "Noted that it cannot be done.");
+      await app.refresh();
+    });
+  return h(
+    "article.card.item",
+    { color: wsOf(job.workspace_id).color },
+    h(
+      "p.item-meta",
+      {},
+      h("strong", {}, `H${job.id}`),
+      h("span", {}, [ASKED_BY[job.source], place(job)].filter(Boolean).join(", ")),
+    ),
+    h("h3", {}, job.title),
+    job.why && h("p", {}, job.why),
+    job.steps.length > 0 &&
+      h(
+        "ol.steps-list",
+        {},
+        job.steps.map((step) => h("li", {}, step)),
+      ),
+    note,
+    h(
+      ".actions",
+      {},
+      h("button.main", { onclick: settle(true) }, "Done"),
+      h("button", { onclick: settle(false) }, "I cannot do this"),
+      h("span.grow"),
+      chatLink(job),
+    ),
+  );
+}
+
+const approvalCard = (task) =>
+  h(
+    "article.card.item",
+    { color: wsOf(task.workspace_id).color },
+    h("h3", {}, task.title),
+    h(
+      "p.mute",
+      {},
+      `${accOf(task.account_id).name} changed ${task.changed} ${task.changed === 1 ? "file" : "files"}. Nothing is in your project yet.`,
+    ),
+    h(".actions", {}, h("button.main", { onclick: () => go(`#/tasks/${task.id}`) }, "Look at the changes")),
+  );
+
+/** An agent of someone else asks for a board. The user says which one, and how far. */
+function requestCard(request) {
+  const areas = workspaces();
+  const board = select(
+    areas.map((area) => [area.id, area.name]),
+    areas[0]?.id,
+    { "aria-label": "Which board", "data-hold": true },
+  );
+  const answer = (path, body, done) =>
+    act(async () => {
+      await api(`/guests/${request.id}/${path}`, body());
+      toast(done);
+      await app.refresh();
+    });
+  const grant = (access) =>
+    answer("grant", () => ({ workspace_id: board.value, access }), `${request.name} can use the board now.`);
+  return h(
+    "article.card.item",
+    {},
+    h("h3", {}, `"${request.name}" asks for a board`),
+    h(
+      "p.mute",
+      {},
+      `Asked ${time(request.created_at)}. Code shown on their side: `,
+      h("strong", {}, request.code),
+      ". Check it with them before you allow anything.",
+    ),
+    h("label.pick", {}, "Board of", board),
+    h(
+      ".actions",
+      {},
+      h("button", { onclick: grant("read") }, "Allow reading"),
+      h("button.main", { onclick: grant("write") }, "Allow reading and writing"),
+      h("button.quiet.bad", { onclick: answer("refuse", () => ({}), "Refused.") }, "Refuse"),
+    ),
+  );
+}
+
+function givenLists({ decisions, jobs }, mine) {
+  const row = (title, text, at, href) =>
+    h("article.card.item", {}, h("h3", {}, title), h("p", {}, text), h("p.mute", {}, time(at), href && " ", href));
+  return [
+    section(
+      "Decisions",
+      decisions.filter(mine),
+      (item) =>
+        row(
+          item.title,
+          item.text,
+          item.at,
+          h("a.link", { href: `#/board/${item.workspace_id}/${item.card_id}` }, "Open the card"),
+        ),
+      "You have not decided anything yet.",
+    ),
+    section(
+      "Done by hand",
+      jobs.filter(mine),
+      (job) =>
+        row(
+          job.title,
+          `${job.status === "done" ? "Done" : "Not possible"}${job.note ? `: ${job.note}` : "."}`,
+          job.settled_at,
+          chatLink(job),
+        ),
+      "Nothing was settled yet.",
+    ),
   ];
 }

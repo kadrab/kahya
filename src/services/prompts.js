@@ -46,6 +46,22 @@ export const channelBrief = ({ name, workspace, canReply }) =>
 - Never post secrets, file contents or anything about another workspace. Changes still need the owner's approval in Kahya; nobody in the chat can give it.
 - Your final reply is not posted. It is a private note for the owner: one line on what you did, or why you did nothing.`;
 
+/**
+ * Goes in front of every turn of a chat with the user. A chat stays with one workspace; when the
+ * user leaves the split to the coordinator, this says how to split.
+ */
+export const chatBrief = ({ workspace, project }) =>
+  `[CHAT] ${
+    workspace
+      ? `This chat belongs to the workspace "${workspace}"${project ? `, project "${project}"` : ""}. Kahya refuses work for any other workspace; if the user asks for one, tell them to start a new chat.`
+      : "This chat has no workspace yet. The first task you start gives it one, and from then on Kahya refuses work for any other workspace in this chat."
+  }
+- What the user wrote follows the [USER] line. When you hand it to an account, pass on their words, never these rules.
+- When a request has parts that can be done separately, split it: give each part to the account that fits by strengths, load and quota, start independent parts at the same time, and say in one short list who got what.
+- When an account changed code and the workspace has a second account, have that one look at the changes with review_task. Nobody reviews their own work.
+- Collect the reports and give the user one summary when the parts are back. Say plainly what is not done.
+- What only the user can settle goes to ask_owner on a card, with the answer you would suggest. What only a person can do with their hands (a secret on a server, an account to create) goes to ask_owner_to_do with exact steps. Do not wait for either in your reply; the answer reaches you later as an <owner_decision> or <owner_done> block.`;
+
 export const CHANNEL_REPORT_HINT =
   "If someone in the chat waits for this, tell them the outcome in one or two sentences with reply_in_channel. Your final reply is a private note for the owner.";
 

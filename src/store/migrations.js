@@ -140,4 +140,66 @@ export const migrations = [
     UNIQUE(kind, ref),
     FOREIGN KEY(folder_id, workspace_id) REFERENCES pin_folders(id, workspace_id));
   `,
+  // Every conversation is a chat of its own. It belongs to one workspace from its first task on, and the
+  // tasks it led to are listed under it. Older tasks and the single chat there was before get a chat each.
+  `
+  CREATE TABLE threads(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL,
+    workspace_id TEXT REFERENCES workspaces(id), project_id INTEGER, folder_id INTEGER,
+    channel_id TEXT REFERENCES telegram_channels(id), origin_task_id INTEGER, pinned_at INTEGER,
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, archived_at INTEGER,
+    FOREIGN KEY(project_id, workspace_id) REFERENCES projects(id, workspace_id),
+    FOREIGN KEY(folder_id, workspace_id) REFERENCES pin_folders(id, workspace_id));
+  CREATE INDEX threads_by_workspace ON threads(workspace_id, updated_at);
+  ALTER TABLE tasks ADD COLUMN thread_id INTEGER REFERENCES threads(id);
+  CREATE INDEX tasks_by_thread ON tasks(thread_id);
+  ALTER TABLE pin_folders ADD COLUMN project_id INTEGER;
+  ALTER TABLE board_cards ADD COLUMN thread_id INTEGER REFERENCES threads(id);
+  ALTER TABLE board_cards ADD COLUMN suggestion TEXT NOT NULL DEFAULT '';
+
+  INSERT INTO threads(kind,title,workspace_id,channel_id,created_at,updated_at)
+    SELECT 'telegram', name, workspace_id, id, created_at, created_at FROM telegram_channels WHERE removed_at IS NULL;
+  INSERT INTO threads(kind,title,created_at,updated_at)
+    SELECT 'coordinator', 'Earlier chat', min(at), max(at) FROM chat WHERE conversation='' HAVING count(*) > 0;
+  UPDATE chat SET conversation = 'thread:' || (SELECT id FROM threads WHERE kind='coordinator') WHERE conversation='';
+  UPDATE settings SET key = key || ':thread:' || (SELECT id FROM threads WHERE kind='coordinator')
+    WHERE key LIKE 'coord-session:%' AND instr(substr(key, 15), ':') = 0
+      AND EXISTS (SELECT 1 FROM threads WHERE kind='coordinator');
+  UPDATE tasks SET thread_id = (
+    SELECT th.id FROM turns n JOIN chat c ON c.id = n.request_id
+    JOIN threads th ON c.conversation = 'thread:' || th.id
+      OR (th.channel_id IS NOT NULL AND c.conversation = 'telegram:' || th.channel_id)
+    WHERE n.task_id = tasks.id LIMIT 1);
+  INSERT INTO threads(kind,title,workspace_id,project_id,origin_task_id,created_at,updated_at)
+    SELECT 'direct', title, workspace_id, project_id, id, created_at, updated_at FROM tasks WHERE thread_id IS NULL;
+  UPDATE tasks SET thread_id = (SELECT id FROM threads WHERE origin_task_id = tasks.id) WHERE thread_id IS NULL;
+
+  CREATE TRIGGER task_stays_in_the_workspace_of_its_chat BEFORE INSERT ON tasks WHEN NEW.thread_id IS NOT NULL
+  BEGIN
+    SELECT RAISE(ABORT, 'FOREIGN KEY constraint failed: a task belongs to the workspace of its chat')
+    WHERE EXISTS (SELECT 1 FROM threads
+                  WHERE id = NEW.thread_id AND workspace_id IS NOT NULL AND workspace_id <> NEW.workspace_id);
+  END;
+  CREATE TRIGGER task_moves_only_within_its_workspace BEFORE UPDATE OF thread_id ON tasks WHEN NEW.thread_id IS NOT NULL
+  BEGIN
+    SELECT RAISE(ABORT, 'FOREIGN KEY constraint failed: a task belongs to the workspace of its chat')
+    WHERE EXISTS (SELECT 1 FROM threads
+                  WHERE id = NEW.thread_id AND workspace_id IS NOT NULL AND workspace_id <> NEW.workspace_id);
+  END;
+  CREATE TRIGGER chat_keeps_its_workspace BEFORE UPDATE OF workspace_id ON threads WHEN OLD.workspace_id IS NOT NULL
+  BEGIN
+    SELECT RAISE(ABORT, 'FOREIGN KEY constraint failed: a chat stays in its workspace')
+    WHERE NEW.workspace_id IS NOT OLD.workspace_id;
+  END;
+
+  CREATE TABLE owner_jobs(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+    thread_id INTEGER REFERENCES threads(id), title TEXT NOT NULL, why TEXT NOT NULL DEFAULT '',
+    steps TEXT NOT NULL DEFAULT '[]', source TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'waiting',
+    note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, settled_at INTEGER);
+  CREATE TABLE board_guests(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, code TEXT NOT NULL, secret_hash TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'pending', workspace_id TEXT REFERENCES workspaces(id), access TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL, decided_at INTEGER, last_seen_at INTEGER);
+  `,
 ];

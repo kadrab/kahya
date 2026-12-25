@@ -39,6 +39,18 @@ const ICONS = {
   plane: "M21 4L3 11l7 2l2 7zM10 13L21 4",
   lanes: "M4 5h4v14H4zM10 5h4v8h-4zM16 5h4v11h-4z",
   edit: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
+  open: "M6 9l6 6l6-6",
+  closed: "M9 6l6 6l-6 6",
+  terminal: "M5 8l4 4l-4 4M12 16h7",
+  changes: "M5 4h14v16H5zM12 8v5M9.5 10.5h5M9.5 16.5h5",
+  layers: "M3 12l6-6l6 6l-6 6zM14 6l6 6l-6 6",
+  file: "M7 3h7l4 4v14H7zM14 3v4h4",
+  expand: "M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7",
+  side: "M4 5h16v14H4zM15 5v14",
+  bars: "M4 6h16M4 12h16M4 18h16",
+  pin: "M9 4h6l-1 6l3 3v2H7v-2l3-3zM12 15v5",
+  run: "M7 5v8h10M14 10l3 3l-3 3",
+  search: "M11 18a7 7 0 1 0 0-14a7 7 0 0 0 0 14M20 20l-4-4",
 };
 export function icon(name) {
   const ns = "http://www.w3.org/2000/svg",
@@ -100,6 +112,29 @@ export const go = (hash) => {
   if (location.hash === hash) app.render();
   else location.hash = hash;
 };
+
+const TONES = 5;
+/** Each account of a workspace speaks in a colour of its own; the same one everywhere. */
+export function toneOf(accountId) {
+  const { workspace_id: area } = accOf(accountId);
+  const peers = [...app.state.accounts, ...app.state.removedAccounts].filter((a) => a.workspace_id === area);
+  return `tone-${
+    Math.max(
+      0,
+      peers.findIndex((a) => a.id === accountId),
+    ) % TONES
+  }`;
+}
+
+/** The mark of a speaker: the user, the coordinator, or an account. `data-tone` names its colour. */
+export function face(kind, account) {
+  const tone = kind === "you" ? "tone-you" : kind === "coordinator" ? "tone-coord" : toneOf(account.id);
+  const letter = kind === "you" ? "Y" : kind === "coordinator" ? "C" : (account.name || "?").trim()[0].toUpperCase();
+  return h(`span.speaker.${tone}`, { "data-tone": tone, "aria-hidden": "true" }, letter);
+}
+
+export const threadOf = (id) => app.state.threads.find((thread) => thread.id === Number(id));
+export const isLive = (task) => LIVE.includes(task.status);
 
 export const pausedUntil = (account) => (account.paused_until > Date.now() ? account.paused_until : null);
 export const time = (t) =>

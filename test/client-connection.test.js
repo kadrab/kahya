@@ -37,6 +37,7 @@ test("an external CLI delegates, waits and gets the report; approval stays with 
   assert.deepEqual(tools.sort(), [
     "add_card",
     "ask_owner",
+    "ask_owner_to_do",
     "cancel_task",
     "comment_on_card",
     "continue_task",

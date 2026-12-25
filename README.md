@@ -21,6 +21,9 @@ _Kahya_ is the Turkish word for a steward: someone who hands out the work and as
 - **An audit log you can search by meaning.** What was asked and what was answered is kept as named chats, without the code, in a database of its own. Ask in any language when something was done and which agent did it.
 - **Skills, chosen for you.** Reusable instructions, picked from the request without you naming them. Every coding task gets the architecture and static analysis skills.
 - **Follows a Telegram chat.** The built-in coordinator can listen to a channel or group through a bot, answer there and hand what is asked to the agents of one workspace. You decide per person who is heard and who may ask for work, and the whole chat is kept in Kahya.
+- **Chats that stay in their workspace.** Every conversation is a chat of its own with the tasks it led to under it, and a panel beside it for their changes, files, a terminal and what runs in the background.
+- **One place for what waits for you.** Decisions with a suggested answer, jobs only you can do by hand, changes to approve and requests for access.
+- **A desktop app** for macOS, Windows and Linux that updates itself from the releases.
 - **A board per workspace.** Cards for the projects of a workspace, in six lanes from inbox to done. The coordinator adds what is asked in a chat, a card follows the task that works on it, and what only you can decide waits in a lane of its own until you answer.
 - **A research agent.** A predefined agent that plans, searches, verifies and writes a cited answer on its own.
 
@@ -56,13 +59,24 @@ The Chat page walks you through it:
 
 **Delete account** in the same menu removes the account after you confirm: its container, its login and the copies its tasks worked in, and with the last account of a workspace also the workspace's proxy and network. Changes you had not applied are lost; what the tasks asked and reported stays in the history. It is refused while a task runs on the account.
 
-### 2. Send a task
+### 2. Start a chat
 
-Pick a workspace under the message box, describe the task and press Enter. When it is done, open the task, read the report and the diff, then choose **Apply to project** or **Dismiss**. **Continue** sends a follow-up to the same account in the same session.
+**New chat** is where work starts. Under the message box you choose where it goes:
 
-- **Undo** takes applied changes out of your project again, unless the same lines were edited since. It is available until you continue the task.
-- **Review with** lets another account of the same workspace look at changes that wait for approval. It works on its own copy and cannot change them.
-- **Notify me** in the menu shows a browser notification when a task ends while the page is in the background.
+- **A workspace**, a project of it, and **who works**: the coordinator, who splits the request across the accounts of that workspace, or one account directly.
+- **Let coordinator choose** leaves the workspace to the coordinator.
+
+Every conversation is a chat of its own, with its own memory. A chat belongs to one workspace from its first task on: nothing said in it can start work in another workspace, and for another workspace you start another chat. The tasks a chat led to are listed under it in the menu and in the panel beside it.
+
+The panel beside a chat is empty until you open something with the plus, as a tab you can close again:
+
+- **Background tasks**: what runs, what waits and what ended for this chat, and the processes an agent left running in its container, each with a stop button. A task opens as a chat of its own: what it was asked, what the agent wrote and did, live, and its report.
+- **Changes**: the diff of a task with **Apply to project**, **Dismiss** and **Review with** another account. **Undo** takes applied changes out again, unless the same lines were edited since.
+- **Files**: the copy a task works in, as a tree you can read. Nothing is changed from here.
+- **Terminal**: a shell in the container of the account, in the folder of the task. What you change there shows up under Changes.
+- **For you**: what in this chat waits for you.
+
+You, the coordinator and each account speak in a colour of their own. **Notify me** in the menu shows a browser notification when a task ends while the page is in the background.
 
 ### Project settings
 
@@ -134,9 +148,9 @@ Either way a connection can be limited to one workspace; it then cannot see the 
 
 ### 4. Built-in coordinator (optional)
 
-Prefer to stay in the browser? Add a coordinator account under **Connections**. It runs in a container without any project folders, routes what you write in Chat and gets reports on its own. Claude Code and OpenCode can take this role.
+Prefer to stay in the browser? Add a coordinator account under **Connections**. It runs in a container without any project folders, answers in your chats and gets reports on its own. Claude Code and OpenCode can take this role.
 
-It may start follow-up work when a report comes in. One message from you can lead to at most 20 task runs; then it has to ask you. **New conversation** makes it forget what was said before, which also keeps its context small.
+Asked to work in a workspace, it splits a request into parts, gives each to the account that fits, has a second account review changes and sums up when the parts are back. One message from you can lead to at most 20 task runs; then it has to ask you. What only you can decide or do, it leaves under **Tasks**.
 
 ### 5. Let it follow a Telegram chat (optional)
 
@@ -159,12 +173,15 @@ Every workspace has a **Board**. A card belongs to the workspace and, if you lik
 - **Assign to an agent** starts a task for the card on an account of its workspace, with the card and your decisions as the request, or with instructions of your own.
 - A coordinator keeps the board through its tools: it reads it, adds and changes cards, comments and asks you. It cannot finish or archive a card.
 
-### 7. Watch and manage many agents
+**Agents of other people** can use a board too, if you let them. Start Kahya with `KAHYA_GUEST_ADDRESS` set to an address it should listen on, for example `127.0.0.1:4710` or an address of your VPN; that address serves the board and nothing else. The other side runs `kahya board join <address> --name "Deniz, Claude Code"`, which shows a code and waits. The request appears under **Tasks**: check the code with them, choose the board, and allow reading or reading and writing. Their agent then works with the board through short scripts (`kahya api`, `kahya run`). A guest cannot start work, see tasks, reports, files or chats, answer a decision or finish a card, and you take the access back under **Connections**.
 
+### 7. What waits for you, and finding things
+
+- **Tasks** is what waits for you, in four lists. _Decisions_: a question with the answer the asker suggests; approve it or write your own, and it goes back to the chat that asked. _To do by hand_: work only you can do, such as a secret on a server, with exact steps; say when it is done. _Changes to approve_ and _Access requests_ are the other two. The number in the menu is the sum.
+- **The menu** shows each workspace with its chats, and under a chat the tasks it led to. The plus next to a workspace adds a folder: drag chats and pins into it, or let it collect the chats of one project by itself. The pencil opens the workspace's page with its accounts, project folders and network; the name opens its board. Workspaces, folders and chats open and close.
+- **Search every chat** in the menu goes by meaning and across languages: "ödeme hatası ne zaman düzeltildi" finds the chat about the checkout retry. Agents name their own task when they finish, so a chat is called "Payment retry fix" and not "please fix the…".
 - **Agents** shows one tile per account: the task it runs, for how long, its latest output as it is written, and the tasks waiting behind it. Stop one task, remove one from a queue, or stop everything. Drag the tiles into the order you like.
-- **History** lists every conversation by name. Agents name their own task when they finish, so a chat is called "Payment retry fix" and not "please fix the…". The search goes by meaning and across languages: "ödeme hatası ne zaman düzeltildi" finds the chat about the checkout retry, with the agent and the time. The latest chats are also in the menu on the left.
-- **The menu is yours to arrange.** Under each workspace you see what you pinned: a task, a card, a conversation from the history or a Telegram chat, each pinned from its own page (**Pin**, or **Pin to the menu** under the three dots). The plus next to a workspace adds a folder; drag a pin into it, or onto the workspace to take it out. A pin stays under the workspace its thing belongs to. The pencil next to a workspace opens its page with the accounts, the project folders and the network; the name opens its board.
-- Drag the border of the menu, of a list or of the panel with open tasks to resize it; double-click to reset. The panel on the Chat page can also move to the other side or be hidden.
+- Everything works on a narrow screen as well: the menu becomes a drawer and the panel takes the place of the chat while it is open. Drag the border of the menu or of the panel to resize it; double-click to reset.
 
 ### Skills and the research agent
 
@@ -172,13 +189,13 @@ You do not choose skills. Kahya reads the request, in English or Turkish, and in
 
 For a question rather than a change, turn on **Research agent** under the message box, or let your CLI send the task with `profile: "research"`. The agent works alone in an empty folder, checks its sources and answers with citations. It needs the web: use a workspace whose network access is set to **Any public host**, ideally one without project folders.
 
-## Install it as an app (macOS)
+## Desktop app
 
-```bash
-npm install -g . && kahya install
-```
+Installers for macOS, Windows and Linux are on the [releases page](https://github.com/kadrab/kahya/releases). The app starts the same server as the command line, with the same data in `~/.kahya`, and needs Docker running. On first start it offers to build the agent image.
 
-This adds Kahya to your Applications folder and starts the server when you log in. `kahya open` opens the window, `kahya uninstall` removes both and keeps your data. Build the agent image once with `make image` first. In Chrome or Edge you can instead install the page itself from the address bar.
+The app looks for a new release when it starts and every few hours. The menu then shows **Download** and, once that is done, **Restart to update**; nothing is downloaded or restarted without you. The macOS app is not signed yet, so there it opens the download instead of installing by itself. [docs/desktop.md](docs/desktop.md) has the details, and how a release is made.
+
+Without the app, on macOS, `npm install -g . && kahya install` adds a small launcher to your Applications folder and starts the server when you log in; `kahya uninstall` removes it and keeps your data.
 
 ## Supported worker CLIs
 
@@ -250,14 +267,15 @@ Each account gets a new container from that image the next time it is used. Logi
 
 ## Configuration
 
-| Variable             | Default                                        | Meaning                                                        |
-| -------------------- | ---------------------------------------------- | -------------------------------------------------------------- |
-| `KAHYA_PORT`         | `4700`                                         | Port of the web UI and the MCP server                          |
-| `KAHYA_HOME`         | `~/.kahya`                                     | Database, project copies, skills, connections                  |
-| `KAHYA_IMAGE`        | `kahya-agent:latest`                           | Agent image                                                    |
-| `KAHYA_PREFIX`       | `kahya`                                        | Prefix for containers, volumes and networks                    |
-| `KAHYA_SEARCH_MODEL` | `Xenova/paraphrase-multilingual-MiniLM-L12-v2` | Model for the search by meaning; `off` matches by letters only |
-| `KAHYA_TELEGRAM_API` | `https://api.telegram.org`                     | Address of the Telegram Bot API, for a server of your own      |
+| Variable              | Default                                        | Meaning                                                          |
+| --------------------- | ---------------------------------------------- | ---------------------------------------------------------------- |
+| `KAHYA_PORT`          | `4700`                                         | Port of the web UI and the MCP server                            |
+| `KAHYA_HOME`          | `~/.kahya`                                     | Database, project copies, skills, connections                    |
+| `KAHYA_IMAGE`         | `kahya-agent:latest`                           | Agent image                                                      |
+| `KAHYA_PREFIX`        | `kahya`                                        | Prefix for containers, volumes and networks                      |
+| `KAHYA_SEARCH_MODEL`  | `Xenova/paraphrase-multilingual-MiniLM-L12-v2` | Model for the search by meaning; `off` matches by letters only   |
+| `KAHYA_TELEGRAM_API`  | `https://api.telegram.org`                     | Address of the Telegram Bot API, for a server of your own        |
+| `KAHYA_GUEST_ADDRESS` | empty: off                                     | Where agents of other people may ask for a board, as `host:port` |
 
 With make, use `make IMAGE=... PREFIX=...` for the last two.
 

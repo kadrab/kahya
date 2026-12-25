@@ -77,3 +77,29 @@ test("deleting the coordinator account forgets the sessions that were in its con
   assert.deepEqual(keys(), ["coord-session:another"]);
   assert.equal(registry.coordinatorAccount(), undefined);
 });
+
+test("the agent image is built from the page, and a failed build says why", async () => {
+  const { agentImage, runtime } = await createKahya();
+  const stateWhenSettled = async () => {
+    for (;;) {
+      const status = await agentImage.status();
+      if (status.state !== "building") return status;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  };
+  assert.deepEqual(await agentImage.status(), { state: "present" });
+  runtime.image = "missing";
+  assert.deepEqual(await agentImage.status(), { state: "missing" });
+  agentImage.build();
+  assert.deepEqual(await agentImage.status(), { state: "building", log: ["Step 1/2 : FROM node"] });
+  assert.throws(() => agentImage.build(), /already being built/);
+  assert.deepEqual(await stateWhenSettled(), { state: "present" });
+
+  runtime.image = "missing";
+  runtime.imageFails = true;
+  agentImage.build();
+  assert.deepEqual(await stateWhenSettled(), {
+    ...{ state: "failed", error: "no space left" },
+    log: ["Step 1/2 : FROM node"],
+  });
+});

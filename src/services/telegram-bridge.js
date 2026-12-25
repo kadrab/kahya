@@ -38,6 +38,7 @@ export class TelegramBridge {
     this.#coordinator = coordinator;
     this.#api = api;
     this.#bus = bus;
+    bus.on("card-decided", (decision) => this.#passOn(decision));
   }
 
   /** One update that the bot with this id received. A chat that is not connected is not listened to. */
@@ -84,6 +85,18 @@ export class TelegramBridge {
     });
     this.#announce(channel, { role: caller.source, actor: name, kind: "reply", text: words });
     return { sent: true, message_id: sent.message_id };
+  }
+
+  /**
+   * The owner decided on a card that came out of a chat. The coordinator hears it in that chat's
+   * conversation and goes on from there; a decision is the owner's word, so it may start work.
+   */
+  #passOn({ card, text, dropped }) {
+    const channel = card.channel_id && this.#channels.find(card.channel_id);
+    if (!channel) return;
+    const words = dropped ? `The owner dropped this card. ${text}` : text;
+    this.#announce(channel, { role: "user", actor: SENDERS.user, kind: "request", text: `Card #${card.id}: ${words}` });
+    this.#coordinator.tell(channel.conversation, { text: asDecision(card, words), canStart: !dropped });
   }
 
   /** What was written in the chat and what the coordinator noted for the user, oldest first. */
@@ -134,7 +147,15 @@ const asAttribute = (text) =>
     NAME_LENGTH,
   );
 
+/** Nobody in the chat can close their block early or write one that looks like the owner's. */
+const asData = (text) => text.replaceAll(/channel_message|owner_decision/g, "");
+
 const asBlock = (id, sender, text, mayAsk) =>
   `<channel_message id="${id}" from="${asAttribute(sender.name)}" kind="${sender.kind}" may_ask_for_work="${mayAsk ? "yes" : "no"}">
-${text.replaceAll("channel_message", "")}
+${asData(text)}
 </channel_message>`;
+
+const asDecision = (card, text) =>
+  `<owner_decision card="${card.id}" title="${asAttribute(card.title)}">
+${asData(text)}
+</owner_decision>`;

@@ -66,8 +66,8 @@ export class TaskService {
     const task = this.get(id, caller);
     caller.authorizeStart(task.workspace_id);
     requireSettled(task);
+    this.#requireIntact(task);
     const account = this.#registry.account(task.account_id);
-    this.#requireProject(task);
     this.#tasks.requeue(id, { account, prompt: requireText(prompt, "The message is empty"), ...originOf(caller) });
     this.copyOf(task).startNextRound();
     return this.#queued(id, caller);
@@ -79,7 +79,7 @@ export class TaskService {
     caller.authorizeStart(task.workspace_id);
     requireSettled(task);
     if (!task.changed || task.applied_at) throw new UserError("There are no changes waiting for approval");
-    this.#requireProject(task);
+    this.#requireIntact(task);
     const workspace = this.#registry.requireWorkspace(task.workspace_id);
     const other = this.#registry.accounts(workspace.id).find((account) => account.id !== task.account_id);
     if (!wanted && !other) throw new UserError(`${workspace.name} has no second account for a review`);
@@ -117,7 +117,7 @@ export class TaskService {
 
   copyOf(task) {
     const folder = `task-${task.id}`;
-    const account = this.#registry.account(task.account_id);
+    const account = this.#registry.accountRecord(task.account_id); // a deleted one still says where the copy was
     const project = task.project_id ? this.#registry.project(task.project_id) : null;
     return new ProjectCopy({
       work: path.join(this.#config.accountWorkDir(account), folder),
@@ -139,7 +139,7 @@ export class TaskService {
     if (task.applied_at) throw new UserError("These changes have already been applied");
     if (task.reviews_task_id) throw new UserError("A review has no changes to apply");
     if (!task.project_id) throw new UserError("This task is not linked to a project");
-    this.#requireProject(task);
+    this.#requireIntact(task);
     const files = await this.copyOf(task).apply(tree);
     this.#tasks.markApplied(id);
     this.#changed(id);
@@ -151,7 +151,7 @@ export class TaskService {
     const task = this.get(id);
     requireSettled(task);
     if (!task.applied_at) throw new UserError("These changes are not applied");
-    this.#requireProject(task);
+    this.#requireIntact(task);
     await this.copyOf(task).undo();
     this.#tasks.markUndone(id);
     this.#changed(id);
@@ -180,10 +180,15 @@ export class TaskService {
     return this.get(id, caller);
   }
 
-  /** The folder may belong to another workspace by now, so earlier tasks no longer touch it. */
-  #requireProject(task) {
+  /**
+   * The folder may belong to another workspace by now, so earlier tasks no longer touch it; and
+   * without its account a task has neither its copy nor anyone to continue it.
+   */
+  #requireIntact(task) {
     if (task.project_id && this.#registry.project(task.project_id).removed_at)
       throw new UserError("The project of this task was removed from the workspace. The task can only be read.");
+    if (this.#registry.accountRecord(task.account_id).removed_at)
+      throw new UserError("The account of this task was deleted. The task can only be read.");
   }
 
   /** A profile that needs no project works in an empty folder unless one is named. */

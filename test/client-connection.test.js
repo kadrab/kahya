@@ -35,9 +35,14 @@ test("an external CLI delegates, waits and gets the report; approval stays with 
   assert.match(client.getInstructions(), /Do not do the work yourself/);
   const tools = (await client.listTools()).tools.map((tool) => tool.name);
   assert.deepEqual(tools.sort(), [
+    "add_card",
+    "ask_owner",
     "cancel_task",
+    "comment_on_card",
     "continue_task",
     "dispatch",
+    "get_board",
+    "get_card",
     "get_chat",
     "get_task",
     "list_chats",
@@ -46,6 +51,7 @@ test("an external CLI delegates, waits and gets the report; approval stays with 
     "review_task",
     "running_tasks",
     "search_history",
+    "update_card",
     "wait_for_tasks",
   ]);
   const workspaces = await call("list_workspaces");

@@ -82,6 +82,31 @@ export class DockerRuntime {
     await this.#container(account).stop({ t: 3 }).catch(ignoreStatus(304, 404));
   }
 
+  /**
+   * Deletes what exists for this account alone: the container, the volume that holds its login and
+   * the folder its copies are in. Anything already missing is skipped.
+   */
+  async remove(account) {
+    await this.#starting.get(account.id)?.catch(() => {});
+    try {
+      await this.#container(account).remove({ force: true }).catch(ignoreStatus(404));
+      await this.#docker.getVolume(this.#homeVolume(account)).remove().catch(ignoreStatus(404));
+    } catch (error) {
+      throw new UserError(`Could not delete the container or its volume: ${error.message}`, 503);
+    }
+    this.#checked.delete(account.id);
+    fs.rmSync(this.#config.accountWorkDir(account), { recursive: true, force: true });
+  }
+
+  /** For a workspace whose last account is gone: its proxy and networks serve nobody. */
+  async closeNetwork(workspaceId) {
+    try {
+      await this.#gateway.remove(workspaceId);
+    } catch (error) {
+      throw new UserError(`Could not delete the workspace's proxy or network: ${error.message}`, 503);
+    }
+  }
+
   /** Non-interactive command. `onLine` and `onErrorLine` receive lines as they arrive. */
   async run(account, argv, options = {}) {
     const { cwd = "/work", onLine, onErrorLine, pidKey, timeoutMs = 30_000 } = options;
@@ -142,6 +167,10 @@ export class DockerRuntime {
     return this.#docker.getContainer(`${this.#config.prefix}-${account.id}`);
   }
 
+  #homeVolume(account) {
+    return `${this.#config.prefix}-home-${account.id}`;
+  }
+
   async #startOrCreate(account) {
     try {
       const network = await this.#gateway.ensure(account.workspace_id);
@@ -192,7 +221,7 @@ export class DockerRuntime {
       Env: ENVIRONMENT,
       HostConfig: {
         ...LIMITS,
-        Binds: [`${workDir}:/work`, `${prefix}-home-${account.id}:/home/node`],
+        Binds: [`${workDir}:/work`, `${this.#homeVolume(account)}:/home/node`],
         NetworkMode: network,
         CapDrop: ["ALL"],
         SecurityOpt: ["no-new-privileges"],

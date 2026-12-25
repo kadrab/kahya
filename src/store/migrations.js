@@ -101,4 +101,43 @@ export const migrations = [
   ALTER TABLE chat ADD COLUMN conversation TEXT NOT NULL DEFAULT '';
   CREATE INDEX chat_by_conversation ON chat(conversation, id);
   `,
+  // The board of a workspace: cards the user follows the work on. A card and the tasks that work on it
+  // are held together by the workspace, so a card can never follow a task of another one.
+  `
+  CREATE UNIQUE INDEX tasks_in_workspace ON tasks(id, workspace_id);
+  CREATE TABLE board_cards(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL REFERENCES workspaces(id), project_id INTEGER,
+    title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', type TEXT NOT NULL DEFAULT '',
+    priority TEXT NOT NULL DEFAULT 'normal', stage TEXT NOT NULL, question TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL, channel_id TEXT REFERENCES telegram_channels(id), requested_by TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, archived_at INTEGER,
+    UNIQUE(id, workspace_id),
+    FOREIGN KEY(project_id, workspace_id) REFERENCES projects(id, workspace_id));
+  CREATE INDEX board_cards_by_workspace ON board_cards(workspace_id, stage);
+  CREATE TABLE board_notes(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, card_id INTEGER NOT NULL REFERENCES board_cards(id), author TEXT NOT NULL,
+    kind TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL);
+  CREATE INDEX board_notes_by_card ON board_notes(card_id, id);
+  CREATE TABLE board_card_tasks(
+    card_id INTEGER NOT NULL, task_id INTEGER NOT NULL, workspace_id TEXT NOT NULL, PRIMARY KEY(card_id, task_id),
+    FOREIGN KEY(card_id, workspace_id) REFERENCES board_cards(id, workspace_id),
+    FOREIGN KEY(task_id, workspace_id) REFERENCES tasks(id, workspace_id));
+  CREATE INDEX board_cards_by_task ON board_card_tasks(task_id);
+  CREATE TABLE board_standards(workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id), spec TEXT NOT NULL);
+  `,
+  // A deleted account that has past tasks keeps its row for their history.
+  `
+  ALTER TABLE accounts ADD COLUMN removed_at INTEGER;
+  `,
+  // The user's own order in the menu. A pin can only sit in a folder of its own workspace.
+  `
+  CREATE TABLE pin_folders(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL REFERENCES workspaces(id), name TEXT NOT NULL,
+    created_at INTEGER NOT NULL, UNIQUE(id, workspace_id));
+  CREATE TABLE pins(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL REFERENCES workspaces(id), folder_id INTEGER,
+    kind TEXT NOT NULL, ref TEXT NOT NULL, title TEXT NOT NULL, created_at INTEGER NOT NULL,
+    UNIQUE(kind, ref),
+    FOREIGN KEY(folder_id, workspace_id) REFERENCES pin_folders(id, workspace_id));
+  `,
 ];

@@ -37,6 +37,8 @@ const ICONS = {
   clock: "M12 21a9 9 0 1 0 0-18a9 9 0 0 0 0 18M12 7v5l3 2",
   swap: "M7 7h13M16 3l4 4l-4 4M17 17H4M8 13l-4 4l4 4",
   plane: "M21 4L3 11l7 2l2 7zM10 13L21 4",
+  lanes: "M4 5h4v14H4zM10 5h4v8h-4zM16 5h4v11h-4z",
+  edit: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
 };
 export function icon(name) {
   const ns = "http://www.w3.org/2000/svg",
@@ -87,7 +89,9 @@ export const act = (fn) => async (ev) => {
 
 export const COORD = "coordinator";
 export const wsOf = (id) => app.state.workspaces.find((w) => w.id === id) || {};
-export const accOf = (id) => app.state.accounts.find((a) => a.id === id) || { name: id };
+/** Also finds a deleted account by its name; past tasks still name it. */
+export const accOf = (id) =>
+  app.state.accounts.find((a) => a.id === id) || app.state.removedAccounts.find((a) => a.id === id) || { name: id };
 export const coordinator = () => app.state.accounts.find((a) => a.workspace_id === COORD);
 export const workspaces = () => app.state.workspaces.filter((w) => w.id !== COORD);
 export const accountsIn = (id) => app.state.accounts.filter((a) => a.workspace_id === id);

@@ -1,4 +1,4 @@
-import { h, api, app, act, menu, time, num, pausedUntil, COORD } from "./lib.js";
+import { h, api, app, act, menu, time, num, toast, pending, pausedUntil, COORD } from "./lib.js";
 import { editAccount, terminal, checkAccount } from "./dialogs.js";
 import { showAccount } from "./tasks.js";
 
@@ -62,7 +62,21 @@ function menuItems(account, isCoordinator) {
     ["Open CLI", () => terminal(account, "cli")],
     isReady(account) && ["Sign in again", () => terminal(account, "login")],
     [running ? "Stop container" : "Start container", toggle],
+    ["Delete account", act(() => remove(account))],
   ];
+}
+
+/** Asks first, and says what goes with the account. */
+async function remove(account) {
+  const waiting = app.state.open.filter((task) => task.account_id === account.id && pending(task)).length;
+  const lost = waiting
+    ? ` ${waiting} ${waiting === 1 ? "task has" : "tasks have"} changes you did not apply; they are lost.`
+    : "";
+  const question = `Delete "${account.name}"? Its container, its login (the volume) and the copies its tasks worked in are deleted.${lost} What its tasks asked and reported stays in the history. This cannot be undone.`;
+  if (!confirm(question)) return;
+  await api("/accounts/" + account.id, undefined, "DELETE");
+  toast(`${account.name} was deleted.`);
+  await app.refresh();
 }
 
 function quota({ quota: data, auth }) {

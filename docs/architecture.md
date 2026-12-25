@@ -146,6 +146,7 @@ The code is in `src/runtime/project-copy.js`; the mount is set in `src/runtime/d
 | Network      | One closed Docker network per workspace; a proxy is the only way out                     |
 | Git          | The host uses a separate git directory and ignores hooks and settings from the copy      |
 | Coordinators | Every caller goes through the `Caller` contract, which decides what it can see and start |
+| Boards       | Composite foreign keys tie a card's project and tasks to the card's workspace            |
 
 Containers run without extra capabilities and with memory, CPU and process limits.
 
@@ -167,6 +168,10 @@ When a CLI reports a limit, `UsageLimits` pauses the account until the earliest 
 ### Projects that move
 
 A folder can be active in one workspace only. Removing a project that has past tasks marks it as removed instead of deleting it, so the composite foreign keys of those tasks stay valid. `TaskService` refuses to continue, review, apply or undo them, because the folder may belong to another workspace by then. Copies made earlier stay with the first workspace's account.
+
+### Deleting an account
+
+`AccountRemoval` deletes an account with everything that exists only for it: `DockerRuntime.remove` takes the container, the volume with the login and the account's work folder, and each of its tasks loses its copy and git directory. With the last account of a workspace, the workspace's proxy and networks are removed as well; they are built again when an account is added. It refuses while a task of the account is queued or running, and Docker is asked first, so a failure leaves the account whole. Tasks keep their rows, prompts and reports: an account with past tasks stays in `accounts` with `removed_at` and is no longer listed, and its tasks can only be read, like those of a removed project. Changes that were not applied are gone with the copies, so those tasks leave the approval list. An id is never given out twice while a row has it.
 
 ### Container updates
 
@@ -208,6 +213,11 @@ Defined once in `src/tools`, each bound to the `Caller` it is created for.
 | `cancel_task(task_id)`                                                   | Stop a task; external CLIs only                        |
 | `search_history(query)`, `list_chats`, `get_chat(chat_id)`               | Read the audit log; external CLIs only                 |
 | `reply_in_channel(text, reply_to)`                                       | Write in the Telegram chat a reply belongs to          |
+| `get_board(workspace)`, `get_card(card)`                                 | The board with its standard; one card with its notes   |
+| `add_card`, `update_card`, `comment_on_card`                             | Keep the board                                         |
+| `ask_owner(card, question)`                                              | Put a card in front of the user for a decision         |
+
+`dispatch` also takes `card`: the task then starts in the card's workspace and the card follows it.
 
 There is deliberately no tool to apply changes. That approval stays in the web UI.
 
@@ -255,6 +265,45 @@ The rules of a chat are put in front of every turn rather than into the system p
 | `services` | `coordinator.js`, `callers.js` | Conversations from outside and what a reply to one may do       |
 | `tools`    | `channel.js`                   | `reply_in_channel`                                              |
 
+## Boards
+
+Each workspace has one board. A card is the unit the user follows: a request, a failure a bot reported, a question. It belongs to the workspace and optionally to one of its projects, and the page filters by project.
+
+```mermaid
+sequenceDiagram
+    participant T as Telegram chat
+    participant C as Coordinator
+    participant B as Board
+    participant U as User
+    participant A as Agents of the workspace
+    T->>C: a request or a bot's report
+    C->>B: add_card, or ask_owner with one question
+    U->>B: answers on the card
+    B->>C: owner_decision, in that chat's conversation
+    C->>A: dispatch with card
+    A-->>B: the card moves with the task
+```
+
+- **Stages.** Six, with a fixed meaning because code moves cards by it: `inbox`, `decision`, `ready`, `doing`, `review`, `done`. `BoardProgress` listens to `task-queued`, `task-finished` and task changes and places a card by the tasks linked to it: a live task means `doing`, changes that wait for approval mean `review`, applied changes mean `done`, a failed task means `decision` with a question written by Kahya. It notes that a task ended and how, never what the agent wrote, so the report sharing setting keeps its meaning.
+- **The standard.** Per workspace: the names of the six lanes, the card types with a template each, and rules in plain text (`board_standards`, one JSON document). A workspace without one gets the default. `get_board` returns it with the cards, which is how a coordinator learns the form a card should have. A type keeps its id when it is renamed.
+- **Who may do what** is asked through the `Caller` contract. `canSee` decides whose board a caller reads and writes, so a reply to a Telegram chat only reaches the board of the chat's workspace. `authorizeCard` limits one reply of the built-in coordinator to twelve changes. `decides` is true for the user alone: only the user answers a card in `decision`, moves it out of there, sets `doing`, `review` or `done` by hand, archives a card or changes the standard. Everyone else can put a card in `inbox` or `ready`, edit it, comment and ask.
+- **Work for a card.** `BoardService.start` dispatches through `TaskService`, so every limit of a task applies, and it refuses a workspace other than the card's. The link is a row in `board_card_tasks` whose two composite foreign keys make the database refuse a card and a task of different workspaces.
+- **Decisions.** `ask_owner` stores the question on the card and as a note. The user's answer is a note of kind `decision`; `card-decided` is announced, and `TelegramBridge` hands it to the coordinator in the conversation of the chat the card came from, as an `<owner_decision>` block that may start work. The same words are stripped from what people write in the chat, so nobody there can write such a block. A card from elsewhere keeps the decision as a note, and it becomes part of the request when the card is assigned.
+- **Notes** are only added. They hold what was said about a card and what happened to it.
+
+| Layer      | File                  | Job                                                           |
+| ---------- | --------------------- | ------------------------------------------------------------- |
+| `store`    | `board-store.js`      | Cards, notes, links to tasks and the standard of a workspace  |
+| `services` | `board-standard.js`   | The stages, the default standard and what a valid one is      |
+| `services` | `board-service.js`    | Rules for reading and changing cards, deciding, starting work |
+| `services` | `board-progress.js`   | Moves cards as their tasks change                             |
+| `tools`    | `board.js`            | The board tools of a coordinator                              |
+| `public`   | `board.js`, `card.js` | The lanes and the open card; `board-dialogs.js` for the forms |
+
+## The menu
+
+Under each workspace the menu shows what the user pinned, in folders the user made (`pins`, `pin_folders`), instead of the workspace's accounts; those are on the workspace's page, and the menu only says in a word when one runs or needs a login. `PinService` keeps a pin under the workspace its thing belongs to and only in a folder of that workspace, which a composite foreign key repeats in the database. What can be pinned is a list of lookups by kind in `pin-targets.js` (a task, a card, a chat of the history, a Telegram chat); each returns the workspace and the current name, so a pin is renamed with its thing and is shown as gone when that no longer exists. Folders have one level and pins keep the order in which they were pinned.
+
 ## Scripting
 
 A coordinator connected by scripting reads the tools once, as a TypeScript declaration (`GET /script/api`), and then writes one small JavaScript function per request (`POST /script`) instead of calling one tool per step. The idea follows Cloudflare's Code Mode.
@@ -297,10 +346,13 @@ Users can define a simple CLI in the UI. For full support, add an adapter in `sr
 - In a group, Telegram decides what a bot sees: all messages only without privacy mode or as an administrator, and those of other bots only in some cases (bot-to-bot communication, since Bot API 10.0). A channel delivers every post.
 - A bot that is connected for the first time delivers what was written in the last 24 hours, as if it were new.
 - The coordinator answers one conversation at a time, so a busy chat delays the user's own chat with it.
+- A decision on a card reaches the coordinator only for a card that came out of a Telegram chat, and only while a coordinator account exists; like every waiting message it is lost when the server stops first. It stays on the card.
+- A board has no order of its own inside a lane (cards are sorted by priority, then by the latest change), no due dates and no lanes beyond the six. Cards do not appear in the audit log, except a decision that is passed to a chat.
+- Whether a coordinator keeps the board up to date is a matter of its prompt. What code guarantees is which board it can reach, that it cannot settle a decision or finish a card, and where a card's work runs.
 - Its message queue is in memory, so undelivered reports are lost on restart. Tasks are not.
 - Only Claude Code and Codex say when a limit resets; other accounts are tried again after 30 minutes.
 - If the project changed in a conflicting way, the patch is rejected as a whole and there is no assisted merge.
-- Old copies and idle containers are not cleaned up, and accounts and workspaces cannot be deleted in the UI.
+- Old copies and idle containers are not cleaned up, and a workspace cannot be deleted in the UI. Deleting an account is the way to remove its container, its login and its copies.
 - The search by meaning compares a query with every stored vector. That takes milliseconds for tens of thousands of messages; far beyond that it needs an index.
 - The audit log has no retention setting, and what an agent says outside a code block is kept even if it quotes code.
 - Skills are matched by words, in English and Turkish. A request in another language only gets the skills that belong to every task of its kind.

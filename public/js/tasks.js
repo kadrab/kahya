@@ -20,6 +20,7 @@ import {
   pausedUntil,
 } from "./lib.js";
 import { splitter } from "./panes.js";
+import { pinButton } from "./pins.js";
 
 let filter = "";
 export const showAccount = (id) => {
@@ -88,8 +89,8 @@ async function detail(id) {
   ]);
   const account = accOf(task.account_id);
   const live = ["queued", "running"].includes(task.status);
-  const removed = app.state.removedProjects.some((project) => project.id === task.project_id);
-  const canAct = !live && !removed;
+  const frozen = readOnlyReason(task);
+  const canAct = !live && !frozen;
   const hasChanges = diff.files.length > 0 && !task.reviews_task_id;
   return h(
     "section.detail",
@@ -101,8 +102,17 @@ async function detail(id) {
     hasChanges && canAct && !task.applied_at && approval(task, diff),
     task.applied_at && canAct && applied(task),
     canAct && followUp(id, account),
-    removed && h("p.mute", {}, "The project was removed from this workspace, so this task can only be read."),
+    frozen && h("p.mute", {}, frozen),
   );
+}
+
+/** Why nothing more can be done with a task, or nothing when it can still be worked on. */
+function readOnlyReason(task) {
+  if (app.state.removedProjects.some((project) => project.id === task.project_id))
+    return "The project was removed from this workspace, so this task can only be read.";
+  if (app.state.removedAccounts.some((account) => account.id === task.account_id))
+    return "The account of this task was deleted with its copies, so this task can only be read.";
+  return "";
 }
 
 function detailHead(task, live) {
@@ -116,6 +126,7 @@ function detailHead(task, live) {
       {},
       h("h1", {}, task.title),
       live && h("button", { onclick: stop }, "Stop"),
+      pinButton("task", task.id),
       h("button.quiet.square", { "aria-label": "Back to the list", onclick: () => go("#/tasks") }, icon("close")),
     ),
     h(

@@ -1,7 +1,7 @@
 @font-face { font-family: "Schibsted Grotesk"; src: url("/font/files/schibsted-grotesk-latin-ext-wght-normal.woff2") format("woff2"); font-weight: 400 900; unicode-range: U+0100-02BA, U+1E00-1E9F, U+20A0-20C0; }
 @font-face { font-family: "Schibsted Grotesk"; src: url("/font/files/schibsted-grotesk-latin-wght-normal.woff2") format("woff2"); font-weight: 400 900; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02DC, U+2000-206F, U+20AC, U+2122, U+2212; }
 
-/* Rule: saturated colour only identifies a workspace (--c). The interface itself is neutral. */
+/* Rule: saturated colour only identifies a workspace (--c), or a person in a Telegram chat (--p). The interface itself is neutral. */
 :root {
   --bg: #eff1f6; --surface: #fff; --sunk: #e5e8f0; --line: #d3d8e4; --ink: #20253a; --mute: #596079; --bad: #b3302f; --ok: #2b6e50; --add: #dff1e6; --del: #fbe3e1; --c: var(--mute);
   font: 15px/1.5 "Schibsted Grotesk", system-ui, sans-serif; color: var(--ink); background: var(--bg);
@@ -66,6 +66,17 @@ button.nav-link { width: 100%; border: 0; background: none; font-weight: inherit
 .nav-acc .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-state { font-size: 13px; color: var(--mute); } .nav-state.off { color: var(--bad); } .nav-state.run { color: var(--ink); font-weight: 600; }
 .coord { border-top: 1px solid var(--line); padding-top: 12px; }
+/* A workspace in the menu: its name, and below it what the user pinned, in folders of their own */
+.nav-ws { margin-bottom: 6px; }
+.nav-ws-head, .nav-pin, .nav-folder > summary { display: flex; align-items: center; gap: 8px; border-radius: 8px; }
+.nav-ws-head { padding: 0 4px 0 10px; } .nav-ws-name { display: flex; align-items: center; gap: 10px; padding: 8px 0; } .nav-ws-name strong, .nav-pin .grow, .nav-folder summary .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-ws-head:hover, .nav-pin:hover, .nav-folder > summary:hover, .nav-ws-head.over, .nav-folder.over > summary { background: var(--sunk); }
+.nav-ws-head[aria-current], .nav-pin:has([aria-current]) { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.nav-pin, .nav-folder > summary { padding: 3px 4px 3px 22px; font-size: 14px; min-height: 30px; } .nav-folder .nav-pin { padding-left: 42px; }
+details.nav-folder > summary { color: var(--ink); list-style: none; } .nav-folder > summary::-webkit-details-marker { display: none; } .nav-folder:not([open]) > summary .grow { color: var(--mute); }
+.nav-pin .icon, .nav-folder .icon, .nav-tool .icon { width: 16px; height: 16px; } .nav-pin a { display: flex; align-items: center; gap: 8px; } .nav-pin a > .icon, .nav-folder > summary > .icon { color: var(--mute); }
+.nav-pin.gone .grow { color: var(--mute); text-decoration: line-through; }
+.nav-tool { padding: 4px; } .nav-pin .nav-tool, .nav-folder .nav-tool { visibility: hidden; } .nav-pin:hover .nav-tool, .nav-pin:focus-within .nav-tool, .nav-folder > summary:hover .nav-tool, .nav-folder > summary:focus-within .nav-tool { visibility: visible; }
 
 /* Chat */
 .chat-page { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--pane-rail, 300px); height: 100%; }
@@ -161,7 +172,7 @@ dialog .check { display: flex; gap: 10px; align-items: flex-start; } .check inpu
   body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
   #nav { flex-direction: row; align-items: center; gap: 4px; padding: 8px 12px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); }
   .brand { padding: 0 6px; } .brand { font-size: 0; gap: 0; } .nav-group { display: flex; gap: 4px; flex: none; margin: 0; padding: 0; border: 0; overflow: visible; } .nav-link .icon, .nav-acc, .nav-title .grow { display: none; } .nav-title { padding: 0; order: 9; } .nav-area { margin: 0; white-space: nowrap; }
-  .splitter, .chats { display: none; } .fleet { grid-template-columns: 1fr; }
+  .splitter, .chats, .nav-pin, .nav-folder, .nav-tool { display: none; } .nav-ws { margin: 0; white-space: nowrap; } .fleet { grid-template-columns: 1fr; }
   .tasks-page, .tasks-page.has-detail { grid-template-columns: 1fr; } .has-detail .list, .tasks-page:not(.has-detail) .detail { display: none; } .list { border: 0; }
   .chat { padding: 0 14px 14px; } .rail { padding: 12px 14px 0; } .detail, .page { padding-inline: 16px; } .approve, .follow { flex-wrap: wrap; } .approve p { flex-basis: 100%; } .report > div { grid-template-columns: 1fr; gap: 0; } .steps li { flex-wrap: wrap; } .account header { flex-wrap: wrap; }
 }
@@ -184,7 +195,7 @@ dialog .check { display: flex; gap: 10px; align-items: flex-start; } .check inpu
 .resizing, .resizing * { cursor: col-resize !important; user-select: none; }
 
 /* Agents: one tile per account, live */
-.page.board > * { max-width: none; }
+.page.agents > * { max-width: none; }
 .counters { display: flex; flex-wrap: wrap; gap: 10px 36px; margin-top: 18px; }
 .counters dt { color: var(--mute); font-size: 14px; } .counters dd { font-size: 26px; font-weight: 650; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .fleet { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; margin-top: 24px; align-items: start; }
@@ -199,7 +210,7 @@ dialog .check { display: flex; gap: 10px; align-items: flex-start; } .check inpu
 .queue li { display: flex; align-items: center; gap: 8px; font-size: 14px; } .queue .link { text-align: left; overflow: hidden; text-overflow: ellipsis; text-decoration: none; }
 .tag { display: inline-block; margin-right: 8px; padding: 0 8px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; }
 .count.live { background: none; color: var(--ink); box-shadow: inset 0 0 0 1px var(--mute); }
-.board .row { border-radius: 8px; }
+.agents .row { border-radius: 8px; }
 
 /* History: the audit log */
 .chats { margin-top: 14px; }
@@ -215,10 +226,51 @@ dialog .check { display: flex; gap: 10px; align-items: flex-start; } .check inpu
 /* Telegram: a chat kept here, with who is heard above it */
 .telegram .detail:not(.empty) { display: flex; flex-direction: column; overflow: hidden; } .telegram .detail > * { width: 100%; }
 .telegram .detail-head { flex: none; max-height: 60%; overflow: hidden auto; padding-bottom: 12px; border-bottom: 1px solid var(--line); } .telegram .facts { border: 0; padding-bottom: 6px; }
-.telegram .log { padding: 20px 0 8px; } .telegram .log > * { margin-inline: 0; max-width: 860px; }
+.telegram .log { padding: 20px 10px 8px 0; } .telegram .log > * { margin-inline: 0; max-width: 860px; }
 .telegram .follow { flex: none; padding-bottom: 20px; } .gap { margin: 6px 0; }
 .people { display: grid; gap: 8px; padding: 10px 0 4px; } .person { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; } .person .grow { min-width: 0; overflow-wrap: anywhere; } .person select { width: auto; flex: none; } .people > p { font-size: 13px; }
 .who { display: block; margin-bottom: 2px; color: var(--mute); font-size: 13px; }
-.msg.in, .msg.out { width: fit-content; max-width: min(85%, 640px); padding: 8px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px 14px 14px 3px; }
-.msg.out { margin-left: auto; background: var(--sunk); border-radius: 14px 14px 3px 14px; } .msg.unheard { border-style: dashed; }
+/* The chat itself, as a messenger shows it. --p is the hue of one person; text in it has to stay readable on a bubble in both themes. */
+.p0 { --p: 255; } .p1 { --p: 25; } .p2 { --p: 150; } .p3 { --p: 305; } .p4 { --p: 60; } .p5 { --p: 200; } .p6 { --p: 350; } .p7 { --p: 120; }
+.run, .quote { --who: oklch(0.5 0.15 var(--p, 255)); }
+@media (prefers-color-scheme: dark) { .run, .quote { --who: oklch(0.82 0.11 var(--p, 255)); } }
+.face { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--mute); color: #fff; font-size: 13px; font-weight: 600; line-height: 1; }
+.face[class*=" p"] { background: oklch(0.55 0.15 var(--p)); } .person .face { width: 24px; height: 24px; font-size: 11px; }
+.day { margin: 4px 0 14px; text-align: center; } .day span { padding: 3px 12px; border-radius: 12px; background: var(--sunk); color: var(--mute); font-size: 13px; }
+.run { display: flex; align-items: flex-end; gap: 10px; margin-bottom: 14px; } .run.out { justify-content: flex-end; }
+.bubbles { display: grid; gap: 3px; justify-items: start; min-width: 0; max-width: min(80%, 620px); } .run.out .bubbles { justify-items: end; }
+.run .msg { margin: 0; min-width: 0; padding: 7px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px 16px 16px 6px; }
+.run.in .msg:first-child { border-top-left-radius: 16px; } .run.in .msg:last-child { border-bottom-left-radius: 3px; }
+.run.out .msg { background: color-mix(in srgb, var(--c) 16%, var(--surface)); border-color: color-mix(in srgb, var(--c) 30%, var(--line)); border-radius: 16px 6px 6px 16px; }
+.run.out .msg:first-child { border-top-right-radius: 16px; } .run.out .msg:last-child { border-bottom-right-radius: 3px; }
+.from { display: flex; align-items: baseline; gap: 8px; font-size: 14px; } .from strong { color: var(--who); } .run.out .from strong { color: inherit; } .from .tag { margin: 0; }
+.level { margin-left: auto; padding-left: 12px; color: var(--mute); font-size: 12px; white-space: nowrap; }
+.msg time { float: right; margin: 5px 0 0 14px; color: var(--mute); font-size: 12px; line-height: 1.5; user-select: none; }
+.quote { display: grid; margin: 3px 0; padding: 1px 0 1px 9px; border-left: 3px solid var(--who); font-size: 14px; } .quote strong { color: var(--who); } .quote span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--mute); }
+.unheard .msg { border-style: dashed; } .unheard .msg > p { color: var(--mute); } .unheard .face { opacity: .55; }
 .msg.aside { padding-left: 12px; border-left: 3px solid var(--c, var(--line)); font-size: 14px; }
+
+/* Board: the cards of one workspace, a lane per stage, and the open card beside them */
+.board-page { display: grid; grid-template-columns: minmax(0, 1fr); height: 100%; } .board-page.has-card { grid-template-columns: minmax(0, 1fr) min(460px, 44%); }
+.board { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.board-head { display: grid; gap: 12px; padding: 24px 28px 14px; } .board-head .chips { align-items: center; }
+.lanes { flex: 1; min-height: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(220px, 1fr); gap: 12px; overflow: auto; padding: 4px 28px 24px; }
+.lane { display: flex; flex-direction: column; min-height: 0; padding: 10px; background: var(--sunk); border-radius: 12px; }
+.lane.over { outline: 2px dashed var(--mute); outline-offset: -2px; } .lane.asks { box-shadow: inset 0 0 0 2px var(--c); }
+.lane > header { display: flex; align-items: baseline; gap: 8px; padding: 2px 4px 10px; } .lane h2 { flex: 1; font-size: 14px; }
+.lane-cards { flex: 1; min-height: 48px; display: grid; gap: 8px; align-content: start; overflow: auto; }
+.tile { display: grid; gap: 6px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; cursor: grab; overflow-wrap: anywhere; }
+.tile:hover { border-color: var(--mute); } .tile[aria-current] { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); } .tile.dragging { opacity: .45; }
+.tile strong, .tile .asked { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; } .tile .asked { font-size: 14px; }
+.tile-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--mute); font-size: 13px; } .tile-meta:empty { display: none; } .tile-meta .tag { margin: 0; }
+.tag.strong { border-color: var(--ink); color: var(--ink); font-weight: 600; }
+.card-pane { display: grid; gap: 20px; align-content: start; overflow: auto; padding: 24px 24px 28px; border-left: 1px solid var(--line); } .card-pane > * { min-width: 0; }
+.card-pane h1 { font-size: 20px; } .card-pane .facts { margin: 0; padding: 0 0 16px; } .card-pane .facts select { width: auto; padding-block: 4px; } .card-pane .row { border-radius: 8px; } .card-pane .follow { padding: 12px 0 0; }
+a.link { text-decoration: underline; text-underline-offset: 3px; }
+.decide { position: static; display: grid; gap: 10px; margin: 0; } .decide .actions { flex-wrap: wrap; justify-content: flex-end; } .asked { white-space: pre-wrap; overflow-wrap: anywhere; }
+.remarks { display: grid; gap: 12px; margin-top: 10px; } .remark { overflow-wrap: anywhere; } .remark > p { white-space: pre-wrap; } p.remark { font-size: 13px; }
+.remark.question, .remark.decision { padding-left: 12px; border-left: 3px solid var(--c); } .remark.decision > p { font-weight: 600; }
+fieldset { margin: 18px 0 0; padding: 0; border: 0; min-width: 0; } legend { padding: 0; font-weight: 600; }
+.lane-names { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 16px; }
+.type-list { display: grid; gap: 10px; margin: 10px 0; } .type-row { display: grid; grid-template-columns: minmax(120px, 200px) minmax(0, 1fr) auto; gap: 10px; align-items: start; }
+@media (max-width: 820px) { .board-page.has-card { grid-template-columns: 1fr; } .has-card .board { display: none; } .card-pane { border: 0; } .board-head, .lanes { padding-inline: 16px; } .type-row { grid-template-columns: 1fr auto; } .type-row textarea { grid-column: 1 / -1; grid-row: 2; } }

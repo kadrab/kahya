@@ -23,6 +23,7 @@ export class AccountService {
     this.#network = network;
     this.#coordinatorEndpoint = coordinatorEndpoint;
     bus.on("account-updated", (id) => this.#prepared.delete(id));
+    bus.on("account-removed", ({ id }) => this.#prepared.delete(id));
   }
 
   /** Starts the container, installs the CLI if needed and writes its config files. */

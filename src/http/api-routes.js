@@ -18,6 +18,8 @@ export function apiRoutes(app, services) {
   historyRoutes(app, services);
   clientRoutes(app, services);
   telegramRoutes(app, services);
+  boardRoutes(app, services);
+  pinRoutes(app, services);
 }
 
 const done = (action) => async (request) => {
@@ -61,9 +63,13 @@ function networkRoutes(app, { network }) {
   );
 }
 
-function accountRoutes(app, { registry, accounts, limits, runtime, runner, bus }) {
+function accountRoutes(app, { registry, accounts, accountRemoval, limits, runtime, runner, bus }) {
   const changed = () => bus.emit("change", { what: "accounts" });
   app.post("/api/accounts", async ({ body }) => registry.addAccount(body));
+  app.delete(
+    "/api/accounts/:id",
+    done(({ params }) => accountRemoval.remove(params.id)),
+  );
   app.patch(
     "/api/accounts/:id",
     done(({ params, body }) => registry.updateAccount(params.id, body)),
@@ -189,9 +195,53 @@ function telegramRoutes(app, { telegramChannels: channels, telegram, telegramPol
   );
 }
 
+/** The board of a workspace, as its owner uses it: every call here is the user's own. */
+function boardRoutes(app, { board }) {
+  app.get("/api/board/:workspace", async ({ params }) => board.board(params.workspace));
+  app.put(
+    "/api/board/:workspace/standard",
+    done(({ params, body }) => board.saveStandard(params.workspace, body)),
+  );
+  app.post("/api/board/:workspace/cards", async ({ params, body }) =>
+    board.add({ ...body, workspace: params.workspace }),
+  );
+  app.get("/api/cards/:id", async ({ params }) => board.get(params.id));
+  app.patch("/api/cards/:id", async ({ params, body }) => board.update(params.id, body));
+  app.post("/api/cards/:id/notes", async ({ params, body }) => board.comment(params.id, body.text));
+  app.post("/api/cards/:id/decision", async ({ params, body }) => board.decide(params.id, body));
+  app.post("/api/cards/:id/tasks", async ({ params, body }) => board.start(params.id, body));
+  app.post(
+    "/api/cards/:id/archive",
+    done(({ params }) => board.archive(params.id)),
+  );
+}
+
+/** The user's own order in the menu: pins and the folders they are in. */
+function pinRoutes(app, { pins }) {
+  app.post("/api/pins", async ({ body }) => pins.pin(body));
+  app.patch(
+    "/api/pins/:id",
+    done(({ params, body }) => pins.move(params.id, body.folder_id)),
+  );
+  app.delete(
+    "/api/pins/:id",
+    done(({ params }) => pins.unpin(params.id)),
+  );
+  app.post("/api/pin-folders", async ({ body }) => pins.addFolder(body));
+  app.patch(
+    "/api/pin-folders/:id",
+    done(({ params, body }) => pins.renameFolder(params.id, body.name)),
+  );
+  app.delete(
+    "/api/pin-folders/:id",
+    done(({ params }) => pins.removeFolder(params.id)),
+  );
+}
+
 const NAV_CHATS = 8;
 
-async function describeState({ registry, engines, skills, tasks, runner, runtime, coordinator, clients, audit }) {
+async function describeState(services) {
+  const { registry, engines, skills, tasks, runner, runtime, coordinator, clients, audit, board, pins } = services;
   const accounts = registry.accounts().map(async (account) => ({
     ...account,
     auth: parseOrNull(account.auth),
@@ -206,12 +256,15 @@ async function describeState({ registry, engines, skills, tasks, runner, runtime
     accounts: await Promise.all(accounts),
     projects: registry.projects(),
     removedProjects: registry.removedProjects(),
+    removedAccounts: registry.removedAccounts(),
     skills: skills.all(),
     clients: clients.list(),
     profiles: agentProfiles.map(({ id, name, description }) => ({ id, name, description })),
     chats: audit.chats(userCaller, NAV_CHATS),
     open: tasks.open(),
     coordBusy: !!coordinator.currentTurn,
+    decisions: board.waiting(),
+    pins: pins.list(),
   };
 }
 

@@ -16,6 +16,7 @@ import {
 } from "./lib.js";
 import { editTelegramChat, newTelegramChat } from "./dialogs.js";
 import { splitter } from "./panes.js";
+import { pinAction } from "./pins.js";
 
 const KINDS = { person: "", bot: "bot", channel: "channel post" };
 const HEARD = { ignore: "ignored", listen: "heard", command: "can ask for work" };
@@ -81,6 +82,7 @@ function detail(chat) {
   if (chat.error) return h("section.detail", {}, h("p.bad", {}, chat.error));
   const area = wsOf(chat.workspace_id);
   const actions = menu("telegram-" + chat.id, "More", [
+    pinAction("telegram", chat.id),
     ["Forget the conversation", act(() => forget(chat))],
     ["Disconnect", act(() => disconnect(chat))],
   ]);
@@ -113,9 +115,7 @@ function detail(chat) {
     h(
       ".log",
       { "aria-live": "polite", "data-bottom": true },
-      chat.messages.length
-        ? chat.messages.map(message)
-        : h("p.mute", {}, "Nothing was written since the chat was connected."),
+      chat.messages.length ? thread(chat) : h("p.mute", {}, "Nothing was written since the chat was connected."),
     ),
     composer(chat),
   );
@@ -132,6 +132,7 @@ const limits = (chat) =>
 
 /** Who wrote in the chat and what Kahya does with their words; the user decides per person. */
 function people(chat) {
+  const tints = tintsOf(chat.people);
   const setLevel = (person) =>
     act(async (event) => {
       event.target.blur(); // the choice is made, so the page may be redrawn again
@@ -142,6 +143,7 @@ function people(chat) {
     h(
       ".person",
       {},
+      face(person.name, tints.get(person.sender_key)),
       h(
         "span.grow",
         {},
@@ -175,17 +177,113 @@ function people(chat) {
   );
 }
 
-function message(m) {
-  if (m.kind === "note") return note(m);
-  const out = m.direction === "out";
-  const heard = out ? "" : `, ${HEARD[m.level]}`;
+const TINTS = 8; // as many as app.css has .p classes
+
+/**
+ * A colour per person, in the order they first wrote, so it stays theirs while the chat goes on
+ * and two people only share one when the colours run out.
+ */
+function tintsOf(people) {
+  const order = [...people].sort(
+    (a, b) => a.first_seen_at - b.first_seen_at || a.sender_key.localeCompare(b.sender_key),
+  );
+  return new Map(order.map((person, index) => [person.sender_key, "p" + (index % TINTS)]));
+}
+
+const initials = (name) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => Array.from(word)[0].toLocaleUpperCase())
+    .join("");
+
+const face = (name, tint) => h(`span.face${tint ? "." + tint : ""}`, { "aria-hidden": "true" }, initials(name));
+
+const clock = (at) => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+function dayOf(at) {
+  const date = new Date(at);
+  const daysAgo = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 864e5);
+  if (daysAgo === 0) return "Today";
+  if (daysAgo === 1) return "Yesterday";
+  const year = date.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year });
+}
+
+/**
+ * The chat as a messenger shows it: a line per day, and what one sender wrote in a row under one
+ * name. A run also ends when the sender's level changes, because the level is shown once per run.
+ */
+function thread(chat) {
+  const tints = tintsOf(chat.people);
+  const kinds = new Map(chat.people.map((person) => [person.sender_key, KINDS[person.kind]]));
+  const posts = new Map(chat.messages.filter((m) => m.kind === "message").map((m) => [m.message_id, m]));
+  const rows = [];
+  let day = "";
+  let run = null;
+  for (const m of chat.messages) {
+    const written = dayOf(m.at);
+    if (written !== day) {
+      day = written;
+      run = null;
+      rows.push(h(".day", {}, h("span", {}, day)));
+    }
+    if (m.kind === "note") {
+      run = null;
+      rows.push(note(m));
+      continue;
+    }
+    const key = [m.direction, m.sender_key, m.level].join("\n");
+    if (run?.key !== key) {
+      run = { key, bubbles: h(".bubbles") };
+      rows.push(runOf(m, run.bubbles, tints.get(m.sender_key)));
+    }
+    const first = !run.bubbles.children.length;
+    run.bubbles.append(bubble(m, first && sender(m, kinds.get(m.sender_key)), quote(posts.get(m.reply_to), tints)));
+  }
+  return rows;
+}
+
+/** The bot's own posts stand on the right without a picture, everyone else on the left with theirs. */
+function runOf(m, bubbles, tint) {
+  if (m.direction === "out") return h(".run.out", {}, bubbles);
   return h(
-    `.msg.${out ? "out" : "in"}${m.level === "ignore" ? ".unheard" : ""}`,
+    `.run.in${tint ? "." + tint : ""}${m.level === "ignore" ? ".unheard" : ""}`,
     {},
-    h("span.who", {}, `${m.sender_name}, ${time(m.at)}${heard}`),
-    h("p", {}, m.text),
+    face(m.sender_name, tint),
+    bubbles,
   );
 }
+
+/** Who wrote, and for someone in the chat what Kahya does with their words. */
+const sender = (m, kind) =>
+  h(
+    "span.from",
+    {},
+    h("strong", {}, m.sender_name),
+    kind && h("span.tag", {}, kind),
+    m.direction === "in" && h("span.level", {}, HEARD[m.level]),
+  );
+
+const bubble = (m, from, quoted) =>
+  h(
+    ".msg",
+    {},
+    from,
+    quoted,
+    h("p", {}, m.text, h("time", { datetime: new Date(m.at).toISOString(), title: time(m.at) }, clock(m.at))),
+  );
+
+/** The message this one answers, when it is still among the ones shown. */
+const quote = (post, tints) =>
+  post &&
+  h(
+    `.quote${tints.has(post.sender_key) ? "." + tints.get(post.sender_key) : ""}`,
+    {},
+    h("strong", {}, post.sender_name),
+    h("span", {}, post.text),
+  );
 
 /** What the coordinator told the user; it was not posted in the chat. */
 function note(m) {

@@ -1,4 +1,4 @@
-import { h, api, app, act, icon, wsOf, accountsIn, projectsIn } from "./lib.js";
+import { h, api, app, act, go, icon, wsOf, accountsIn, projectsIn } from "./lib.js";
 import { editNetwork, editProject, editWorkspace, newProject, newAccount } from "./dialogs.js";
 import { accountCard } from "./account-card.js";
 
@@ -13,14 +13,19 @@ export function workspacePage(id) {
       "header.page-head",
       {},
       h("h1", {}, h("i.swatch"), area.name),
-      accounts.length > 0 && h("button", { onclick: () => editWorkspace(area, accounts) }, "Workspace settings"),
+      h(
+        ".actions",
+        {},
+        h("button", { onclick: () => go("#/board/" + area.id) }, "Board"),
+        accounts.length > 0 && h("button", { onclick: () => editWorkspace(area, accounts) }, "Workspace settings"),
+      ),
     ),
     h(
       "p.lead",
       {},
       area.share_reports ? "Reports are shared with the coordinator." : "Reports are hidden from the coordinator.",
     ),
-    block("Folders", "Add folder", () => newProject(area), folders(projectsIn(id))),
+    block("Project folders", "Add folder", () => newProject(area), folders(projectsIn(id))),
     block("Accounts", "Add account", () => newAccount(area), accountList(accounts, area)),
     block(
       "Network",

@@ -5,7 +5,8 @@ import { COORDINATOR_PROMPT, asArgument } from "./prompts.js";
 const PID_KEY = "coord";
 const MAX_MINUTES = 5;
 const MAIN = ""; // the conversation with the user in the UI
-const sessionKey = (account, conversation) => `coord-session:${account.id}${conversation && `:${conversation}`}`;
+const sessionsOf = (account) => `coord-session:${account.id}`;
+const sessionKey = (account, conversation) => `${sessionsOf(account)}${conversation && `:${conversation}`}`;
 const STATUS_TEXT = { done: "done", limit: "usage limit reached", failed: "failed" };
 
 const checkText = ({ check_status: result }) =>
@@ -56,6 +57,8 @@ export class Coordinator {
     bus.on("task-finished", ({ task, turn }) => {
       if (task.source === "coordinator" && task.status !== "cancelled") this.#receiveReport(task, turn);
     });
+    // Its sessions were in its container; a later account with the same name must not look for them.
+    bus.on("account-removed", (account) => settings.deleteAll(sessionsOf(account)));
   }
 
   ask(text) {

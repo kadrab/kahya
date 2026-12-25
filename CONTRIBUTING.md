@@ -26,7 +26,7 @@ An account only does work for its own workspace. Limits and errors do not change
 - Pass dependencies through the constructor.
 - Answer permission questions through the `Caller` contract (`userCaller`, `ClientCaller`, `CoordinatorTurn`).
 - Throw `UserError` for anything the user should read. Do not swallow unexpected errors.
-- Treat agent output, reports, names agents give their tasks, the agent's git settings, scripts from a coordinator and whatever is written in a Telegram chat as untrusted data.
+- Treat agent output, reports, names agents give their tasks, the agent's git settings, scripts from a coordinator, whatever is written in a Telegram chat and what a coordinator writes on a card as untrusted data.
 - The audit log holds what was said, never code or diffs, and its rows are only added.
 - Comments explain why, not what.
 

@@ -71,15 +71,27 @@ export class Registry {
 
   // --- accounts
   accounts(workspaceId = null) {
-    return this.#db.all("SELECT * FROM accounts WHERE ?1 IS NULL OR workspace_id=?1 ORDER BY created_at, rowid", {
-      1: workspaceId,
-    });
+    return this.#db.all(
+      "SELECT * FROM accounts WHERE removed_at IS NULL AND (?1 IS NULL OR workspace_id=?1) ORDER BY created_at, rowid",
+      { 1: workspaceId },
+    );
   }
 
+  /** An account that can work. A deleted one is not found here. */
   account(id) {
-    const account = this.#db.get("SELECT * FROM accounts WHERE id=?", id);
-    if (!account) throw new UserError("Account not found: " + id, 404);
+    const account = this.accountRecord(id);
+    if (!account || account.removed_at) throw new UserError("Account not found: " + id, 404);
     return account;
+  }
+
+  /** Also finds a deleted account; past tasks still refer to it. */
+  accountRecord(id) {
+    return this.#db.get("SELECT * FROM accounts WHERE id=?", id);
+  }
+
+  /** Accounts that were deleted but have past tasks. */
+  removedAccounts() {
+    return this.#db.all("SELECT id, workspace_id, name, engine FROM accounts WHERE removed_at IS NOT NULL");
   }
 
   coordinatorAccount() {
@@ -115,6 +127,29 @@ export class Registry {
       ...[next.name, next.model, next.good_at, localUrl, next.auto_resume ? 1 : 0, id],
     );
     this.#bus.emit("account-updated", id);
+    this.#changed("accounts");
+  }
+
+  /**
+   * Takes the account out of its workspace. With past tasks the record stays, without its login
+   * state, so their history is complete. Its container and files are not this class's business.
+   */
+  removeAccount(id) {
+    const account = this.account(id);
+    this.#db.transaction(() => {
+      if (this.#db.get("SELECT 1 FROM tasks WHERE account_id=?", id))
+        this.#db.run(
+          "UPDATE accounts SET removed_at=?, auth=NULL, quota=NULL, paused_until=NULL WHERE id=?",
+          ...[Date.now(), id],
+        );
+      else this.#db.run("DELETE FROM accounts WHERE id=?", id);
+      const [next] = this.accounts(account.workspace_id);
+      this.#db.run("UPDATE workspaces SET default_account_id=?1 WHERE id=?2 AND default_account_id=?3", {
+        1: next?.id ?? null,
+        2: account.workspace_id,
+        3: id,
+      });
+    });
     this.#changed("accounts");
   }
 
@@ -184,14 +219,19 @@ export class Registry {
     return suggestProjectCommands(this.#activeProject(id).path);
   }
 
-  /** Frees the folder for another workspace. With past tasks the record stays, so their history is complete. */
+  /** Frees the folder for another workspace. With past tasks or cards the record stays, so their history is complete. */
   removeProject(id) {
     this.#activeProject(id);
     if (this.#db.get(`SELECT 1 FROM tasks WHERE project_id=? AND ${IS_OPEN}`, id))
       throw new UserError(
         "This project has tasks that are running or wait for approval. Finish or dismiss them first.",
       );
-    if (this.#db.get("SELECT 1 FROM tasks WHERE project_id=?", id))
+    // Tasks and cards keep pointing at the project, so its row stays for their history.
+    if (
+      this.#db.get("SELECT 1 FROM tasks WHERE project_id=?1 UNION SELECT 1 FROM board_cards WHERE project_id=?1", {
+        1: id,
+      })
+    )
       this.#db.run("UPDATE projects SET removed_at=? WHERE id=?", Date.now(), id);
     else this.#db.run("DELETE FROM projects WHERE id=?", id);
     this.#changed("projects");
@@ -220,11 +260,12 @@ export class Registry {
       throw new UserError(`This workspace already has an account named "${name}". Choose another name.`);
   }
 
+  /** The id of a deleted account stays taken while its tasks refer to it. */
   #freeAccountId(base) {
     return firstFree(
       base,
       "-",
-      this.accounts().map((account) => account.id),
+      this.#db.all("SELECT id FROM accounts").map((account) => account.id),
     );
   }
 

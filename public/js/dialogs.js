@@ -1,7 +1,7 @@
 import { $, h, api, app, act, toast, select, icon, COORD, wsOf, accOf, go, workspaces } from "./lib.js";
 
 const dlg = $("#dlg");
-const input = (p = {}) => h("input", p);
+export const input = (p = {}) => h("input", p);
 const closeButton = () =>
   h("button.quiet.square", { type: "button", "aria-label": "Close", onclick: () => dlg.close() }, icon("close"));
 
@@ -12,8 +12,8 @@ const closed = () =>
     dlg.close();
   });
 
-// fields: [name, label, element, hint]
-function form(title, fields, submit, ok = "Save", after) {
+// fields: [name, label, element, hint]. A fieldset is a group that labels its own parts and has a `value` of its own.
+export function form(title, fields, submit, ok = "Save", after) {
   const read = () =>
     Object.fromEntries(fields.map(([name, , el]) => [name, el.type === "checkbox" ? el.checked : el.value]));
   const onsubmit = async (e) => {
@@ -37,9 +37,11 @@ function form(title, fields, submit, ok = "Save", after) {
       { onsubmit },
       h(".dlg-head", {}, h("h2", {}, title), closeButton()),
       fields.map(([, label, el, hint]) =>
-        el.type === "checkbox"
-          ? h("label.check", {}, el, h("span", {}, label, hint && h("small", {}, hint)))
-          : h("label", {}, h("span", {}, label), el, hint && h("small", {}, hint)),
+        el.localName === "fieldset"
+          ? el
+          : el.type === "checkbox"
+            ? h("label.check", {}, el, h("span", {}, label, hint && h("small", {}, hint)))
+            : h("label", {}, h("span", {}, label), el, hint && h("small", {}, hint)),
       ),
       h(
         ".dlg-foot",

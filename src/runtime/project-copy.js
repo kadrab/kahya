@@ -118,6 +118,11 @@ export class ProjectCopy {
     await git([...command, "-"], context);
   }
 
+  /** Deletes the copy and what git kept about it. Changes that were not applied are gone. */
+  discard() {
+    for (const folder of [this.#work, this.#gitDir]) fs.rmSync(folder, { recursive: true, force: true });
+  }
+
   /** Before a follow-up: applied changes become the new base, so the next patch holds only new ones. */
   startNextRound() {
     const applied = this.#stateFile(APPLIED_FILE);

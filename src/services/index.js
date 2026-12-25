@@ -6,13 +6,18 @@ import { TelegramApi } from "../runtime/telegram-api.js";
 import { builtinEngines } from "../engines/index.js";
 import { auditMigrations } from "../store/audit-migrations.js";
 import { AuditStore } from "../store/audit-store.js";
+import { BoardStore } from "../store/board-store.js";
+import { PinStore } from "../store/pin-store.js";
 import { ChatStore } from "../store/chat-store.js";
 import { Database } from "../store/database.js";
 import { SettingsStore } from "../store/settings-store.js";
 import { TaskStore } from "../store/task-store.js";
 import { TelegramStore } from "../store/telegram-store.js";
+import { AccountRemoval } from "./account-removal.js";
 import { AccountService } from "./account-service.js";
 import { AuditLog } from "./audit-log.js";
+import { BoardProgress } from "./board-progress.js";
+import { BoardService } from "./board-service.js";
 import { WorkspaceOverview } from "./workspace-overview.js";
 import { ClientService } from "./client-service.js";
 import { CliRunner } from "./cli-runner.js";
@@ -23,6 +28,8 @@ import { ProjectCommands } from "./project-commands.js";
 import { TurnExecutor } from "./turn-executor.js";
 import { UsageLimits } from "./usage-limits.js";
 import { NetworkService } from "./network-service.js";
+import { PinService } from "./pin-service.js";
+import { pinTargets } from "./pin-targets.js";
 import { Registry } from "./registry.js";
 import { ScriptRunner } from "./script-runner.js";
 import { SkillInstaller } from "./skill-installer.js";
@@ -39,8 +46,8 @@ import { TelegramPoller } from "./telegram-poller.js";
  * into vectors for the search and the way to Telegram are passed in.
  *
  * Events: `change` and `event` go to the UI; `task-queued`, `task-finished`, `chat-message`,
- * `channel-message`, `telegram-changed`, `account-updated` and `account-resumed` let services talk
- * without knowing each other.
+ * `channel-message`, `telegram-changed`, `card-decided`, `account-updated`, `account-removed` and
+ * `account-resumed` let services talk without knowing each other.
  */
 export function createServices({
   config,
@@ -84,6 +91,9 @@ export function createServices({
     projectCommands: new ProjectCommands(runtime),
   });
   const runner = new TaskRunner({ tasks, taskService, registry, engines, accounts, limits, executor, bus });
+  const boardStore = new BoardStore(db);
+  const board = new BoardService({ store: boardStore, registry, taskService, bus });
+  new BoardProgress({ store: boardStore, tasks, bus });
   const telegramStore = new TelegramStore(db);
   const telegramChannels = new TelegramChannels({
     ...{ store: telegramStore, tasks, registry, api: telegramApi, bus },
@@ -93,6 +103,7 @@ export function createServices({
     ...{ registry, engines, accounts, cli, tasks, chat, settings, bus },
     outside: telegramChannels,
   });
+  const accountRemoval = new AccountRemoval({ registry, tasks, taskService, runtime, coordinator, bus });
   const telegram = new TelegramBridge({
     ...{ store: telegramStore, channels: telegramChannels, coordinator, api: telegramApi, bus },
   });
@@ -104,6 +115,10 @@ export function createServices({
   const auditDb = new Database(config.auditDatabase, auditMigrations);
   const audit = new AuditLog({ store: new AuditStore(auditDb), embedder, registry, tasks, clients, bus });
   const scripts = new ScriptRunner({ sandbox: new CodeSandbox() });
+  const pins = new PinService({
+    ...{ store: new PinStore(db), registry, bus },
+    targets: pinTargets({ tasks, board, audit, telegramChannels }),
+  });
 
   const start = async () => {
     skills.seed();
@@ -120,6 +135,6 @@ export function createServices({
   return {
     ...{ config, runtime, bus, db, tasks, chat, engines, registry, skills, accounts, clients, network, limits },
     ...{ taskService, runner, coordinator, overview, fleet, audit, scripts, start, stop },
-    ...{ telegramChannels, telegram, telegramPoller },
+    ...{ telegramChannels, telegram, telegramPoller, board, accountRemoval, pins },
   };
 }

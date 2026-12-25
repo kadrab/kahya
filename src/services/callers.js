@@ -14,6 +14,9 @@ import { UserError } from "../errors.js";
  * @property {string|null} channelId  The chat outside Kahya that this caller is answering, if any.
  * @property {(channel: object) => void} authorizePost  Writing in that chat; throws UserError when not allowed.
  * @property {() => void} recordPost
+ * @property {boolean} decides  Whether it settles what waits for the owner's decision on a board.
+ * @property {(workspaceId: string) => void} authorizeCard  Writing on that workspace's board; throws UserError when not allowed.
+ * @property {() => void} recordCard
  */
 
 /** The user in the web UI: unrestricted. @type {Caller} */
@@ -28,6 +31,9 @@ export const userCaller = Object.freeze({
   channelId: null,
   authorizePost: () => {},
   recordPost: () => {},
+  decides: true,
+  authorizeCard: () => {},
+  recordCard: () => {},
 });
 
 /** The user's own CLI. The connection may be limited to one workspace. @implements {Caller} */
@@ -35,6 +41,7 @@ export class ClientCaller {
   source = "client";
   requestId = null;
   channelId = null;
+  decides = false;
   #client;
 
   constructor(client) {
@@ -64,6 +71,12 @@ export class ClientCaller {
   }
 
   recordPost() {}
+
+  authorizeCard(workspaceId) {
+    if (!this.canSee(workspaceId)) throw new UserError("This connection has no access to that workspace", 403);
+  }
+
+  recordCard() {}
 }
 
 /** A coordinator reads what was said in a workspace only if it can see it and reports are shared there. */
@@ -72,6 +85,7 @@ const sharesWith = (caller, workspace) => !!workspace && caller.canSee(workspace
 const MAX_STARTS_PER_TURN = 8;
 export const MAX_STARTS_PER_REQUEST = 20;
 export const MAX_POSTS_PER_TURN = 3;
+export const MAX_CARD_CHANGES_PER_TURN = 12;
 
 /**
  * A single reply of the built-in coordinator. A reply triggered by a report can only start work in
@@ -79,16 +93,21 @@ export const MAX_POSTS_PER_TURN = 3;
  * replies, so all of them together share the limit of the user's message.
  *
  * A reply to a chat outside Kahya is bound to that chat: it starts work only in the chat's
- * workspace and within `budget`, and it writes nowhere else. @implements {Caller}
+ * workspace and within `budget`, and it writes nowhere else.
+ *
+ * On a board it writes within the same workspaces, a limited number of times, and never settles
+ * what waits for the owner. @implements {Caller}
  */
 export class CoordinatorTurn {
   source = "coordinator";
   clientId = null;
+  decides = false;
   #onlyWorkspace;
   #startsLeft;
   #budget;
   #starts = 0;
   #posts = 0;
+  #cardChanges = 0;
 
   /** @param {object} options  `budget`: `{ left, reason }`, a further limit on starts set by where the message came from. */
   constructor({ onlyWorkspace = null, requestId = null, startedBefore = 0, channelId = null, budget = null } = {}) {
@@ -134,5 +153,16 @@ export class CoordinatorTurn {
 
   recordPost() {
     this.#posts++;
+  }
+
+  authorizeCard(workspaceId) {
+    if (!this.canSee(workspaceId))
+      throw new UserError("This reply belongs to one workspace and cannot write on the board of another", 403);
+    if (this.#cardChanges >= MAX_CARD_CHANGES_PER_TURN)
+      throw new UserError(`One reply can change the board at most ${MAX_CARD_CHANGES_PER_TURN} times`, 429);
+  }
+
+  recordCard() {
+    this.#cardChanges++;
   }
 }

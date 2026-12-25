@@ -1,5 +1,6 @@
 import { h, api, app, go, time, markdown, wsOf } from "./lib.js";
 import { splitter } from "./panes.js";
+import { pinButton } from "./pins.js";
 import { report } from "./tasks.js";
 
 const SEARCH_DELAY_MS = 350;
@@ -78,7 +79,13 @@ function transcript(chat) {
     h(
       "header.detail-head",
       {},
-      h(".detail-title", {}, h("h1", {}, chat.title), h("button.quiet", close, "Close")),
+      h(
+        ".detail-title",
+        {},
+        h("h1", {}, chat.title),
+        chat.workspace_id && pinButton("chat", chat.id),
+        h("button.quiet", close, "Close"),
+      ),
       h(
         "dl.facts",
         {},

@@ -46,9 +46,15 @@ export class TelegramChannels {
   }
 
   get(id) {
-    const channel = this.#store.channel(id);
+    const channel = this.find(id);
     if (!channel) throw new UserError("Telegram chat not found", 404);
-    return withConversation(channel);
+    return channel;
+  }
+
+  /** Null when the chat was disconnected. */
+  find(id) {
+    const channel = this.#store.channel(id);
+    return channel ? withConversation(channel) : null;
   }
 
   /** Checks the token and the chat with Telegram before anything is stored. */

@@ -106,6 +106,21 @@ export class TaskStore {
     });
   }
 
+  /** How many tasks of this account are queued or running. */
+  liveOn(accountId) {
+    return this.#db.get("SELECT count(*) n FROM tasks WHERE account_id=? AND status IN ('queued','running')", accountId)
+      .n;
+  }
+
+  ofAccount(accountId) {
+    return this.#db.all("SELECT * FROM tasks WHERE account_id=? ORDER BY id", accountId);
+  }
+
+  /** Takes the account's tasks off the approval list, for when their changes no longer exist. */
+  closePendingOf(accountId) {
+    this.#db.run(`UPDATE tasks SET closed_at=? WHERE account_id=? AND ${PENDING_APPROVAL}`, Date.now(), accountId);
+  }
+
   rename(id, title) {
     this.#db.run("UPDATE tasks SET title=? WHERE id=?", title, id);
   }

@@ -1,6 +1,7 @@
 import { declareApi } from "../scripting/declarations.js";
 import { scriptingGuide } from "../scripting/guide.js";
 import { MAX_SECONDS } from "../services/script-runner.js";
+import { BOARD_TYPES } from "../tools/board.js";
 import { TASK_TYPES } from "../tools/delegation.js";
 import { clientTools } from "../tools/index.js";
 
@@ -26,7 +27,7 @@ export function scriptRoute(app, services) {
   app.get(
     "/script/api",
     authorized((tools, request, reply) =>
-      reply.type("text/plain; charset=utf-8").send(scriptingGuide(declareApi(tools, TASK_TYPES))),
+      reply.type("text/plain; charset=utf-8").send(scriptingGuide(declareApi(tools, `${TASK_TYPES}\n${BOARD_TYPES}`))),
     ),
   );
   app.post(

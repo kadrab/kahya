@@ -21,6 +21,7 @@ _Kahya_ is the Turkish word for a steward: someone who hands out the work and as
 - **An audit log you can search by meaning.** What was asked and what was answered is kept as named chats, without the code, in a database of its own. Ask in any language when something was done and which agent did it.
 - **Skills, chosen for you.** Reusable instructions, picked from the request without you naming them. Every coding task gets the architecture and static analysis skills.
 - **Follows a Telegram chat.** The built-in coordinator can listen to a channel or group through a bot, answer there and hand what is asked to the agents of one workspace. You decide per person who is heard and who may ask for work, and the whole chat is kept in Kahya.
+- **A board per workspace.** Cards for the projects of a workspace, in six lanes from inbox to done. The coordinator adds what is asked in a chat, a card follows the task that works on it, and what only you can decide waits in a lane of its own until you answer.
 - **A research agent.** A predefined agent that plans, searches, verifies and writes a cited answer on its own.
 
 ## Quick start
@@ -52,6 +53,8 @@ The Chat page walks you through it:
 1. **Create a workspace**, for example `Workspace 1`. Topic hints help a coordinator recognise what belongs there.
 2. **Add a folder.** Only accounts in this workspace will see it.
 3. **Add an account.** Pick a CLI, sign in through the terminal that opens, then choose a model from the account menu.
+
+**Delete account** in the same menu removes the account after you confirm: its container, its login and the copies its tasks worked in, and with the last account of a workspace also the workspace's proxy and network. Changes you had not applied are lost; what the tasks asked and reported stays in the history. It is refused while a task runs on the account.
 
 ### 2. Send a task
 
@@ -146,10 +149,21 @@ Needs the built-in coordinator. Create a bot with @BotFather, add it to your cha
 
 In a group a bot only sees every message when its privacy mode is off or it is an administrator, and Telegram passes on the messages of other bots only in some cases (bot-to-bot communication, since Bot API 10.0). In a channel it receives every post, so a channel is the safer place for test and analysis bots.
 
-### 6. Watch and manage many agents
+### 6. Follow the work on a board
+
+Every workspace has a **Board**. A card belongs to the workspace and, if you like, to one of its projects; the chips above the lanes show one project at a time, and **Add project** adds a folder to the workspace from there.
+
+- **Lanes.** Inbox, Needs your decision, Ready, In progress, To review and Done. Drag a card, or let it move: a card goes to In progress when a task starts for it, to To review when a result waits for you, and to Done when you apply the changes.
+- **Card standard.** Each board has card types (Feature, Bug, Test result, Analysis, Chore) with a template, the names of its lanes and a few rules. Change all of it per workspace under **Card standard**; a new card starts from the template of its type, and the coordinator fills in the same one.
+- **Needs your decision.** When something is yours to settle, the coordinator puts the card there with one question, and a failed task lands there too. Write your answer on the card: **Decide** moves it on and, for a card that came out of a Telegram chat, passes your answer to the coordinator in that chat; **Decide and assign** hands it to an agent right away; **Drop the card** takes it off the board. Nobody but you can move such a card.
+- **Assign to an agent** starts a task for the card on an account of its workspace, with the card and your decisions as the request, or with instructions of your own.
+- A coordinator keeps the board through its tools: it reads it, adds and changes cards, comments and asks you. It cannot finish or archive a card.
+
+### 7. Watch and manage many agents
 
 - **Agents** shows one tile per account: the task it runs, for how long, its latest output as it is written, and the tasks waiting behind it. Stop one task, remove one from a queue, or stop everything. Drag the tiles into the order you like.
 - **History** lists every conversation by name. Agents name their own task when they finish, so a chat is called "Payment retry fix" and not "please fix the…". The search goes by meaning and across languages: "ödeme hatası ne zaman düzeltildi" finds the chat about the checkout retry, with the agent and the time. The latest chats are also in the menu on the left.
+- **The menu is yours to arrange.** Under each workspace you see what you pinned: a task, a card, a conversation from the history or a Telegram chat, each pinned from its own page (**Pin**, or **Pin to the menu** under the three dots). The plus next to a workspace adds a folder; drag a pin into it, or onto the workspace to take it out. A pin stays under the workspace its thing belongs to. The pencil next to a workspace opens its page with the accounts, the project folders and the network; the name opens its board.
 - Drag the border of the menu, of a list or of the panel with open tasks to resize it; double-click to reset. The panel on the Chat page can also move to the other side or be hidden.
 
 ### Skills and the research agent
@@ -215,7 +229,7 @@ flowchart LR
 - The proxy checks host names, not content. An agent can still send data to any host on the list, so keep the list short. **Any public host** turns the list off for a workspace.
 - An agent can read the login data in its own container. Do not run repositories you do not trust.
 - In a git repository or a subfolder of one, ignored files and untracked `.env` files are not copied. Without git, everything except `.env`, `node_modules` and virtual environments is copied. Other secret files are copied unless git ignores them.
-- A coordinator sees what you write to it, task titles and reports. If you turn off report sharing in the workspace settings, it only sees the status of tasks there.
+- A coordinator sees what you write to it, task titles and reports. If you turn off report sharing in the workspace settings, it only sees the status of tasks there. It can still read the board of a workspace it has access to; a card shows the status of its tasks, not their reports.
 - The search model runs on your computer; nothing you search or store is sent anywhere. It is downloaded once from huggingface.co, about 120 MB. Without it the search still works, by matching letters.
 - The audit log (`~/.kahya/audit.db`) only grows. It keeps requests, replies and reports; code blocks are cut out and diffs are never written to it.
 - Use every account within the terms of its provider and its owner. Kahya is not a way around usage limits and does not switch accounts for you.

@@ -34,6 +34,14 @@ export class EgressGateway {
     return this.#starting.get(workspaceId);
   }
 
+  /** Takes down the proxy and both networks of a workspace that has no containers left. `ensure` builds them again. */
+  async remove(workspaceId) {
+    await this.#starting.get(workspaceId)?.catch(() => {});
+    await this.#proxy(workspaceId).remove({ force: true }).catch(ignoreMissing);
+    for (const kind of ["net", "exit"])
+      await this.#docker.getNetwork(this.#name(kind, workspaceId)).remove().catch(ignoreMissing);
+  }
+
   /** Replaces the rules. The running proxy reads them for its next request. */
   setPolicy(workspaceId, policy) {
     const file = path.join(this.#policyDir(workspaceId), POLICY_FILE);

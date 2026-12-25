@@ -53,6 +53,12 @@ export class AuditLog {
     return this.#store.chats(scope, limit);
   }
 
+  /** A chat without what was said in it, for showing its name. */
+  summary(id, caller) {
+    const chat = this.#store.chat(id);
+    return chat && this.#canRead(caller, chat) ? chat : null;
+  }
+
   chat(id, caller) {
     const chat = this.#store.chat(id);
     return chat && this.#canRead(caller, chat) ? { ...chat, messages: this.#store.messages(chat.id) } : null;

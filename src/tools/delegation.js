@@ -22,7 +22,7 @@ type TaskResult = TaskSummary & { changed_files?: number; approval?: "waiting" |
  * @param {import("../services/callers.js").Caller} caller
  * @returns {Tool[]}
  */
-export function delegationTools({ tasks, taskService, registry, overview }, caller) {
+export function delegationTools({ tasks, taskService, registry, overview, board }, caller) {
   const view = (task) => describeTask(task, { tasks, registry });
   return [
     {
@@ -44,9 +44,15 @@ export function delegationTools({ tasks, taskService, registry, overview }, call
         profile: z.string().optional().describe(`Run the task as a predefined agent. ${PROFILES}`),
         skills: z.array(z.string()).optional().describe("Extra skills by name. Kahya already adds the ones that fit."),
         reason: z.string().optional().describe("Why this workspace and account were chosen"),
+        card: z
+          .number()
+          .int()
+          .optional()
+          .describe("The board card this work belongs to; the card then follows the task"),
       },
       returns: "TaskSummary",
-      run: (input) => summarize(taskService.dispatch(input, caller), registry),
+      run: ({ card, ...input }) =>
+        summarize(card ? board.start(card, input, caller) : taskService.dispatch(input, caller), registry),
     },
     {
       name: "continue_task",

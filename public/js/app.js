@@ -1,5 +1,6 @@
 import { $, api, app, toast } from "./lib.js";
-import { boardPage, elapsed } from "./board.js";
+import { agentsPage, elapsed } from "./agents.js";
+import { boardPage } from "./board.js";
 import { chatPage } from "./chat.js";
 import { clientsPage } from "./clients.js";
 import { historyPage } from "./history.js";
@@ -14,8 +15,9 @@ import { workspacePage } from "./workspace.js";
 
 const PAGES = {
   chat: chatPage,
-  agents: boardPage,
+  agents: agentsPage,
   tasks: tasksPage,
+  board: boardPage,
   history: historyPage,
   telegram: telegramPage,
   workspace: workspacePage,
@@ -30,16 +32,16 @@ let shownPage = "";
 let timer;
 
 function currentRoute() {
-  const [, page, id] = location.hash.split("/");
-  return { page: PAGES[page] ? page : "chat", id: id && decodeURIComponent(id) };
+  const [, page, id, part] = location.hash.split("/");
+  return { page: PAGES[page] ? page : "chat", id: id && decodeURIComponent(id), part };
 }
 
 app.render = async () => {
   if (!app.state) return;
   const current = ++generation;
   const route = currentRoute();
-  const key = `${route.page}/${route.id || ""}`;
-  const content = await PAGES[route.page](route.id);
+  const key = `${route.page}/${route.id || ""}/${route.part || ""}`;
+  const content = await PAGES[route.page](route.id, route.part);
   if (current !== generation) return; // a newer render has started
   const samePage = shownPage === key;
   // Do not close an open menu, or a list the user is choosing from while messages keep arriving.

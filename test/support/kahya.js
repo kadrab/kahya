@@ -44,6 +44,8 @@ export const fakeEngine = {
 class FakeRuntime {
   calls = [];
   killed = [];
+  removed = [];
+  closedNetworks = [];
 
   constructor(config, script, shell) {
     this.config = config;
@@ -63,6 +65,13 @@ class FakeRuntime {
   async ensure() {}
   async writeHomeFile() {}
   async stop() {}
+  async remove(account) {
+    this.removed.push(account.id);
+    fs.rmSync(this.config.accountWorkDir(account), { recursive: true, force: true });
+  }
+  async closeNetwork(workspaceId) {
+    this.closedNetworks.push(workspaceId);
+  }
   async reap() {}
   async state() {
     return "running";

@@ -148,6 +148,15 @@ export class TaskStore {
     return this.#db.get("SELECT count(*) n FROM turns WHERE request_id=?", requestId).n;
   }
 
+  /** How many turns the messages of one conversation with the coordinator have led to since then. */
+  turnsForConversation(conversation, since) {
+    return this.#db.get(
+      "SELECT count(*) n FROM turns t JOIN chat c ON c.id = t.request_id WHERE c.conversation=? AND t.created_at>=?",
+      conversation,
+      since,
+    ).n;
+  }
+
   lastTurn(taskId) {
     return this.#db.get("SELECT * FROM turns WHERE task_id=? ORDER BY id DESC LIMIT 1", taskId);
   }

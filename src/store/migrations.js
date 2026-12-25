@@ -77,4 +77,28 @@ export const migrations = [
   `
   UPDATE clients SET mode = 'script' WHERE mode = 'code';
   `,
+  // A Telegram chat the coordinator follows. Its workspace is the only one its messages can start work in,
+  // and the chat keeps a conversation of its own, apart from the one in the UI.
+  `
+  CREATE TABLE telegram_channels(
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+    bot_id TEXT NOT NULL, bot_name TEXT NOT NULL DEFAULT '', chat_id TEXT NOT NULL,
+    chat_title TEXT NOT NULL DEFAULT '', chat_type TEXT NOT NULL DEFAULT '',
+    default_level TEXT NOT NULL DEFAULT 'ignore', listening INTEGER NOT NULL DEFAULT 1,
+    can_reply INTEGER NOT NULL DEFAULT 1, starts_per_day INTEGER NOT NULL DEFAULT 20,
+    created_at INTEGER NOT NULL, removed_at INTEGER);
+  CREATE UNIQUE INDEX active_telegram_chats ON telegram_channels(bot_id, chat_id) WHERE removed_at IS NULL;
+  CREATE TABLE telegram_participants(
+    channel_id TEXT NOT NULL REFERENCES telegram_channels(id), sender_key TEXT NOT NULL, name TEXT NOT NULL,
+    username TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, level TEXT NOT NULL,
+    first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, PRIMARY KEY(channel_id, sender_key));
+  CREATE TABLE telegram_messages(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, channel_id TEXT NOT NULL REFERENCES telegram_channels(id),
+    message_id INTEGER NOT NULL, direction TEXT NOT NULL, sender_key TEXT NOT NULL, sender_name TEXT NOT NULL,
+    level TEXT NOT NULL DEFAULT '', text TEXT NOT NULL, reply_to INTEGER, at INTEGER NOT NULL,
+    UNIQUE(channel_id, message_id));
+  CREATE INDEX telegram_messages_by_channel ON telegram_messages(channel_id, id);
+  ALTER TABLE chat ADD COLUMN conversation TEXT NOT NULL DEFAULT '';
+  CREATE INDEX chat_by_conversation ON chat(conversation, id);
+  `,
 ];

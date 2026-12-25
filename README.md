@@ -20,6 +20,7 @@ _Kahya_ is the Turkish word for a steward: someone who hands out the work and as
 - **Full history.** Every prompt, output, report, token count and diff is kept on your computer.
 - **An audit log you can search by meaning.** What was asked and what was answered is kept as named chats, without the code, in a database of its own. Ask in any language when something was done and which agent did it.
 - **Skills, chosen for you.** Reusable instructions, picked from the request without you naming them. Every coding task gets the architecture and static analysis skills.
+- **Follows a Telegram chat.** The built-in coordinator can listen to a channel or group through a bot, answer there and hand what is asked to the agents of one workspace. You decide per person who is heard and who may ask for work, and the whole chat is kept in Kahya.
 - **A research agent.** A predefined agent that plans, searches, verifies and writes a cited answer on its own.
 
 ## Quick start
@@ -134,7 +135,18 @@ Prefer to stay in the browser? Add a coordinator account under **Connections**. 
 
 It may start follow-up work when a report comes in. One message from you can lead to at most 20 task runs; then it has to ask you. **New conversation** makes it forget what was said before, which also keeps its context small.
 
-### 5. Watch and manage many agents
+### 5. Let it follow a Telegram chat (optional)
+
+Needs the built-in coordinator. Create a bot with @BotFather, add it to your channel (as an administrator) or group, and connect it on the **Telegram** page with the bot's token and the chat's @name or id. From then on every message is kept there, as it arrives.
+
+- **Works for** one workspace. Nothing written in the chat can start work anywhere else.
+- **Who is heard** lists everyone who wrote. _Ignored_ is kept for you and never shown to the coordinator, _Heard_ is read and may be answered, _Can ask for work_ may also have tasks started. Someone new gets what you chose in the settings; it starts as Ignored.
+- **Settings** hold the rest of the limits: whether the coordinator listens at all, whether it may write in the chat, and how many task runs a day the chat can start.
+- What the coordinator says in the chat is shown next to what it only tells you, and you can write in the chat yourself, as the bot.
+
+In a group a bot only sees every message when its privacy mode is off or it is an administrator, and Telegram passes on the messages of other bots only in some cases (bot-to-bot communication, since Bot API 10.0). In a channel it receives every post, so a channel is the safer place for test and analysis bots.
+
+### 6. Watch and manage many agents
 
 - **Agents** shows one tile per account: the task it runs, for how long, its latest output as it is written, and the tasks waiting behind it. Stop one task, remove one from a queue, or stop everything. Drag the tiles into the order you like.
 - **History** lists every conversation by name. Agents name their own task when they finish, so a chat is called "Payment retry fix" and not "please fix the…". The search goes by meaning and across languages: "ödeme hatası ne zaman düzeltildi" finds the chat about the checkout retry, with the agent and the time. The latest chats are also in the menu on the left.
@@ -231,6 +243,7 @@ Each account gets a new container from that image the next time it is used. Logi
 | `KAHYA_IMAGE`        | `kahya-agent:latest`                           | Agent image                                                    |
 | `KAHYA_PREFIX`       | `kahya`                                        | Prefix for containers, volumes and networks                    |
 | `KAHYA_SEARCH_MODEL` | `Xenova/paraphrase-multilingual-MiniLM-L12-v2` | Model for the search by meaning; `off` matches by letters only |
+| `KAHYA_TELEGRAM_API` | `https://api.telegram.org`                     | Address of the Telegram Bot API, for a server of your own      |
 
 With make, use `make IMAGE=... PREFIX=...` for the last two.
 

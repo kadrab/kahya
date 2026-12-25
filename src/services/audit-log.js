@@ -43,6 +43,7 @@ export class AuditLog {
     bus.on("task-queued", (id) => this.#guard(() => this.#recordRequest(id)));
     bus.on("task-finished", ({ task, turn }) => this.#guard(() => this.#recordAnswer(task, turn)));
     bus.on("chat-message", (message) => this.#guard(() => this.#recordChat(message)));
+    bus.on("channel-message", (message) => this.#guard(() => this.#recordChannel(message)));
   }
 
   /** @param {import("./callers.js").Caller} caller */
@@ -119,8 +120,17 @@ export class AuditLog {
     for (const [kind, text] of Object.entries(parts)) if (text?.trim()) this.#add(chat, { ...from, kind, text });
   }
 
+  /**
+   * What was written in a chat outside Kahya, by whom. Such a chat belongs to no workspace here, so
+   * only the user reads it.
+   */
+  #recordChannel({ ref, title, role, actor, kind, text }) {
+    this.#add(this.#store.openChat({ ref, kind: "telegram", title }), { role, actor, kind, text });
+  }
+
   /** Everything between two "New conversation" marks is one chat. */
-  #recordChat({ role, text }) {
+  #recordChat({ role, text, conversation }) {
+    if (conversation) return this.#recordNote(conversation, role, text);
     if (role === NEW_CONVERSATION) return void (this.#startNewChat = true);
     if (this.#startNewChat || !this.#coordinatorChat) {
       const latest = !this.#startNewChat && this.#store.latestChat("coordinator");
@@ -132,6 +142,14 @@ export class AuditLog {
     const kind = role === "error" ? "error" : role === "user" ? "request" : "reply";
     const speaker = role === "user" ? "user" : "coordinator";
     this.#add(this.#coordinatorChat, { role: speaker, actor: SENDERS[speaker], kind, text });
+  }
+
+  /** What the coordinator told the user about a chat outside Kahya; it is kept with that chat. */
+  #recordNote(conversation, role, text) {
+    if (role === NEW_CONVERSATION) return;
+    const chat = this.#store.openChat({ ref: conversation, kind: "telegram", title: conversation });
+    const kind = role === "error" ? "error" : "reply";
+    this.#add(chat, { role: "coordinator", actor: `${SENDERS.coordinator}, to you`, kind, text });
   }
 
   #sender({ source, client_id: clientId }) {

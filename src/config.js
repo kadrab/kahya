@@ -14,6 +14,7 @@ export function loadConfig(env = process.env) {
     clients: path.join(home, "connections"),
     network: path.join(home, "network"), // rules read by the proxy containers
     models: path.join(home, "models"), // the search model, downloaded once
+    telegram: path.join(home, "telegram"), // bot tokens of the chats Kahya follows
   };
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   for (const dir of Object.values(dirs)) fs.mkdirSync(dir, { recursive: true });
@@ -24,6 +25,7 @@ export function loadConfig(env = process.env) {
     auditDatabase: path.join(home, "audit.db"),
     searchModel: env.KAHYA_SEARCH_MODEL ?? "Xenova/paraphrase-multilingual-MiniLM-L12-v2", // "off": match by letters only
     userHome: os.homedir(), // where the user's own CLIs keep their skills
+    telegramApi: env.KAHYA_TELEGRAM_API || "https://api.telegram.org", // or a Bot API server of your own
     cli: fileURLToPath(new URL("../bin/kahya.js", import.meta.url)),
     port: Number(env.KAHYA_PORT || 4700),
     image: env.KAHYA_IMAGE || "kahya-agent:latest",

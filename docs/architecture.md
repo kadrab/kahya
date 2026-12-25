@@ -13,6 +13,8 @@ flowchart TB
     CLI -->|kahya run, a script| CMD[cli: the kahya command]
     CMD -->|POST /script with the token of the connection| SCR[scripting: one script per request, in a sandbox]
     COORD[Built-in coordinator container] -->|MCP, only during a reply| MCP
+    TG[Telegram chat] -->|long polling, with the bot's token| RUN
+    RUN -->|each message| SVC
     HTTP --> SVC[services]
     MCP --> TOOLS[tools]
     SCR -->|the script calls| TOOLS
@@ -30,18 +32,18 @@ flowchart TB
 
 The web UI reaches the services directly. A coordinator, whichever it is and however it connects, only reaches them through `tools`.
 
-| Folder      | Responsibility                                                                         |
-| ----------- | -------------------------------------------------------------------------------------- |
-| `engines`   | One adapter per CLI: how to log in, run, parse output, read quota and connect over MCP |
-| `services`  | Rules for workspaces, accounts, tasks, skills, connections and the coordinator         |
-| `store`     | SQLite access and versioned migrations                                                 |
-| `runtime`   | Containers, isolated git, project copies, the script sandbox and the search model      |
-| `tools`     | What a coordinator can do, defined once                                                |
-| `mcp`       | The tools as MCP tools                                                                 |
-| `scripting` | The tools as a typed API that a script is written against                              |
-| `cli`       | The `kahya` command: print the API, run a script, open the window, install as an app   |
-| `http`      | REST API, WebSockets, terminal and access checks                                       |
-| `public`    | Web UI in plain JavaScript modules, without a build step                               |
+| Folder      | Responsibility                                                                           |
+| ----------- | ---------------------------------------------------------------------------------------- |
+| `engines`   | One adapter per CLI: how to log in, run, parse output, read quota and connect over MCP   |
+| `services`  | Rules for workspaces, accounts, tasks, skills, connections and the coordinator           |
+| `store`     | SQLite access and versioned migrations                                                   |
+| `runtime`   | Containers, isolated git, project copies, the script sandbox, the search model, Telegram |
+| `tools`     | What a coordinator can do, defined once                                                  |
+| `mcp`       | The tools as MCP tools                                                                   |
+| `scripting` | The tools as a typed API that a script is written against                                |
+| `cli`       | The `kahya` command: print the API, run a script, open the window, install as an app     |
+| `http`      | REST API, WebSockets, terminal and access checks                                         |
+| `public`    | Web UI in plain JavaScript modules, without a build step                                 |
 
 The server runs directly on your computer and uses Node.js, Fastify, dockerode, the MCP SDK, SQLite, QuickJS (as WebAssembly) and, optionally, transformers.js.
 
@@ -205,8 +207,53 @@ Defined once in `src/tools`, each bound to the `Caller` it is created for.
 | `running_tasks`                                                          | What runs or waits right now; external CLIs only       |
 | `cancel_task(task_id)`                                                   | Stop a task; external CLIs only                        |
 | `search_history(query)`, `list_chats`, `get_chat(chat_id)`               | Read the audit log; external CLIs only                 |
+| `reply_in_channel(text, reply_to)`                                       | Write in the Telegram chat a reply belongs to          |
 
 There is deliberately no tool to apply changes. That approval stays in the web UI.
+
+## Telegram chats
+
+The built-in coordinator can follow a Telegram channel or group through a bot. People there are not the user, so the chat is a third kind of sender next to the user and the reports, with limits of its own.
+
+```mermaid
+sequenceDiagram
+    participant T as Telegram
+    participant P as TelegramPoller
+    participant B as TelegramBridge
+    participant C as Coordinator
+    participant A as Agents of the chat's workspace
+    P->>T: getUpdates from the stored offset, held open
+    T-->>P: a message, the moment it is written
+    P->>B: receive, then store the new offset
+    B->>B: store it, look up what the sender may do
+    Note over B: Ignored: kept, and that is all
+    B->>C: tell, as a channel_message block
+    C->>C: one reply for all that waits, limited to the chat
+    C->>A: dispatch, only in that workspace
+    C->>T: reply_in_channel
+    A-->>C: report, back into the same conversation
+```
+
+- **Listening.** One open `getUpdates` request per bot returns as soon as something is written (long polling), so nothing has to reach the computer from outside. The offset is stored after every message (`settings`), which is how a message is fetched once and a restart continues where it stopped. A bot that is in several connected chats still has one request.
+- **Everything is kept.** Each message goes to `telegram_messages` with its sender and what Kahya did with it, also when the sender is ignored. What the coordinator and the user post is stored when it is sent. The Telegram page reads only this table and the coordinator's notes, never Telegram.
+- **Who is heard.** `telegram_participants` holds one row per sender with a level: `ignore` (kept, never shown to the coordinator), `listen` (read, may be answered) or `command` (may also ask for work). Someone new gets the level the user chose for the chat, `ignore` unless changed. A person or bot is known by the id of the account; a post in a channel has none and is told apart by its signature, which is a display name.
+- **One workspace.** A chat belongs to one workspace and that cannot be changed. A reply to it is a `CoordinatorTurn` limited to that workspace, so `list_workspaces` shows nothing else and a `dispatch` elsewhere is refused, exactly as for a report.
+- **A conversation of its own.** Each chat has its own session of the coordinator's CLI and its own rows in `chat` (`conversation`). What the user said in the UI, or what another workspace reported, is therefore not in the memory that answers the chat. Reports of work the chat started return to that conversation through `turns.request_id`.
+- **Who may start work.** Messages that arrive while the coordinator is busy are answered in one reply. That reply can start tasks only if one of them came from a sender with `command`; otherwise its budget is zero. On top of the limits of every reply, a chat has a number of task runs per 24 hours, counted in the database.
+- **Writing in the chat.** `reply_in_channel` exists only in a reply to a chat and posts only there, at most three times per reply, and not at all when the user turned replies off (`Caller.authorizePost`). The final text of such a reply is not posted; it is a note for the user. The user can also write in the chat, as the bot.
+- **The token.** It is checked with Telegram when the chat is connected, kept in `~/.kahya/telegram/<id>.token` with mode 0600, never in the database or an answer of the API, and deleted when the chat is disconnected.
+
+The rules of a chat are put in front of every turn rather than into the system prompt, so they hold for every CLI. They are still a prompt: what a sender with `listen` writes is in the same memory as a later request from someone with `command`. What code guarantees is the rest: the workspace, who can trigger a reply that starts work, how much, and where the coordinator can write. Applying changes stays with the user in the UI.
+
+| Layer      | File                           | Job                                                             |
+| ---------- | ------------------------------ | --------------------------------------------------------------- |
+| `runtime`  | `telegram-api.js`              | The four calls of the Bot API; errors never carry the token     |
+| `store`    | `telegram-store.js`            | Chats, senders and messages                                     |
+| `services` | `telegram-channels.js`         | Settings and limits of a chat, who is heard, the token file     |
+| `services` | `telegram-poller.js`           | One listening loop per bot, the offset, the connection state    |
+| `services` | `telegram-bridge.js`           | Stores what arrives, hands it to the coordinator, posts replies |
+| `services` | `coordinator.js`, `callers.js` | Conversations from outside and what a reply to one may do       |
+| `tools`    | `channel.js`                   | `reply_in_channel`                                              |
 
 ## Scripting
 
@@ -224,9 +271,9 @@ The full design, with the path of a script, the sandbox, the limits, the permiss
 `AuditLog` listens to `task-queued`, `task-finished` and `chat-message` and writes what was said to `audit.db`, a database of its own so that it never waits for the working one.
 
 - **What is kept.** Requests with who sent them, replies and reports with which account wrote them, and errors. Code blocks are replaced by a note, and diffs, tool calls and logs are never written. Rows are only added.
-- **Chats.** A task is one chat; so is each conversation with the built-in coordinator. A chat carries the name of its task.
+- **Chats.** A task is one chat; so is each conversation with the built-in coordinator, and each Telegram chat with everything written in it. A chat carries the name of its task.
 - **Search.** Every message gets a vector from the `Embedder`, in the background. A search joins two rankings by reciprocal rank fusion: words (SQLite FTS5, without accents, long words by their start) and meaning (cosine similarity over the vectors, read straight from the table). The default embedder is a multilingual sentence model running locally through transformers.js; without it `NgramEmbedder` compares letter groups, which needs nothing but knows no meaning.
-- **Who reads it.** The user reads everything. A coordinator reads a chat only if it can see the workspace and reports are shared there (`Caller.canReadChats`); chats with the built-in coordinator are for the user alone.
+- **Who reads it.** The user reads everything. A coordinator reads a chat only if it can see the workspace and reports are shared there (`Caller.canReadChats`); chats with the built-in coordinator and Telegram chats are for the user alone.
 
 ## Skills and profiles
 
@@ -245,7 +292,11 @@ Users can define a simple CLI in the UI. For full support, add an adapter in `sr
 ## Known gaps
 
 - The proxy cannot tell what is sent to an allowed host, and only HTTP and HTTPS can leave; git over SSH does not work in a container.
-- The built-in coordinator uses one conversation for all workspaces until the user starts a new one.
+- The built-in coordinator uses one conversation for all workspaces until the user starts a new one. A Telegram chat has its own.
+- Telegram messages that wait for the coordinator when the server stops are kept and shown, but not answered afterwards. Edited messages are not followed and files are not fetched; a photo is noted as `[photo]` with its caption.
+- In a group, Telegram decides what a bot sees: all messages only without privacy mode or as an administrator, and those of other bots only in some cases (bot-to-bot communication, since Bot API 10.0). A channel delivers every post.
+- A bot that is connected for the first time delivers what was written in the last 24 hours, as if it were new.
+- The coordinator answers one conversation at a time, so a busy chat delays the user's own chat with it.
 - Its message queue is in memory, so undelivered reports are lost on restart. Tasks are not.
 - Only Claude Code and Codex say when a limit resets; other accounts are tried again after 30 minutes.
 - If the project changed in a conflicting way, the patch is rejected as a whole and there is no assisted merge.

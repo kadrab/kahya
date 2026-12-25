@@ -17,6 +17,7 @@ export function apiRoutes(app, services) {
   chatRoutes(app, services);
   historyRoutes(app, services);
   clientRoutes(app, services);
+  telegramRoutes(app, services);
 }
 
 const done = (action) => async (request) => {
@@ -153,6 +154,38 @@ function clientRoutes(app, { clients }) {
   app.delete(
     "/api/clients/:id",
     done(({ params }) => clients.revoke(params.id)),
+  );
+}
+
+/** The Telegram chats Kahya follows: their settings, who is heard and what was written. */
+function telegramRoutes(app, { telegramChannels: channels, telegram, telegramPoller, coordinator }) {
+  const describe = (channel) => ({ ...channel, connection: telegramPoller.status(channel.bot_id) });
+  app.get("/api/telegram", async () => channels.list().map(describe));
+  app.post("/api/telegram", async ({ body }) => channels.add(body));
+  app.get("/api/telegram/:id", async ({ params }) => ({
+    ...describe(channels.get(params.id)),
+    people: channels.participants(params.id),
+    messages: telegram.timeline(params.id),
+  }));
+  app.patch(
+    "/api/telegram/:id",
+    done(({ params, body }) => channels.update(params.id, body)),
+  );
+  app.delete(
+    "/api/telegram/:id",
+    done(({ params }) => channels.remove(params.id)),
+  );
+  app.post(
+    "/api/telegram/:id/people",
+    done(({ params, body }) => channels.setLevel(params.id, body.sender, body.level)),
+  );
+  app.post(
+    "/api/telegram/:id/messages",
+    done(({ params, body }) => telegram.say(params.id, { text: body.text })),
+  );
+  app.post(
+    "/api/telegram/:id/forget",
+    done(({ params }) => coordinator.startNewConversation(channels.get(params.id).conversation)),
   );
 }
 

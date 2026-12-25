@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import { CodeSandbox } from "../runtime/code-sandbox.js";
 import { NgramEmbedder } from "../runtime/embedder.js";
 import { reachFromContainer } from "../runtime/egress/address.js";
+import { TelegramApi } from "../runtime/telegram-api.js";
 import { builtinEngines } from "../engines/index.js";
 import { auditMigrations } from "../store/audit-migrations.js";
 import { AuditStore } from "../store/audit-store.js";
@@ -9,6 +10,7 @@ import { ChatStore } from "../store/chat-store.js";
 import { Database } from "../store/database.js";
 import { SettingsStore } from "../store/settings-store.js";
 import { TaskStore } from "../store/task-store.js";
+import { TelegramStore } from "../store/telegram-store.js";
 import { AccountService } from "./account-service.js";
 import { AuditLog } from "./audit-log.js";
 import { WorkspaceOverview } from "./workspace-overview.js";
@@ -28,15 +30,25 @@ import { SkillLibrary } from "./skill-library.js";
 import { SkillSelector } from "./skill-selector.js";
 import { TaskRunner } from "./task-runner.js";
 import { TaskService } from "./task-service.js";
+import { TelegramBridge } from "./telegram-bridge.js";
+import { TelegramChannels } from "./telegram-channels.js";
+import { TelegramPoller } from "./telegram-poller.js";
 
 /**
- * The only place where services are wired together. The runtime, the CLI list and what turns text
- * into vectors for the search are passed in.
+ * The only place where services are wired together. The runtime, the CLI list, what turns text
+ * into vectors for the search and the way to Telegram are passed in.
  *
  * Events: `change` and `event` go to the UI; `task-queued`, `task-finished`, `chat-message`,
- * `account-updated` and `account-resumed` let services talk without knowing each other.
+ * `channel-message`, `telegram-changed`, `account-updated` and `account-resumed` let services talk
+ * without knowing each other.
  */
-export function createServices({ config, runtime, builtin = builtinEngines, embedder = new NgramEmbedder() }) {
+export function createServices({
+  config,
+  runtime,
+  builtin = builtinEngines,
+  embedder = new NgramEmbedder(),
+  telegramApi = new TelegramApi(),
+}) {
   const bus = new EventEmitter().setMaxListeners(200);
   const db = new Database(config.database);
   const tasks = new TaskStore(db);
@@ -72,7 +84,21 @@ export function createServices({ config, runtime, builtin = builtinEngines, embe
     projectCommands: new ProjectCommands(runtime),
   });
   const runner = new TaskRunner({ tasks, taskService, registry, engines, accounts, limits, executor, bus });
-  const coordinator = new Coordinator({ registry, engines, accounts, cli, tasks, chat, settings, bus });
+  const telegramStore = new TelegramStore(db);
+  const telegramChannels = new TelegramChannels({
+    ...{ store: telegramStore, tasks, registry, api: telegramApi, bus },
+    dir: config.dirs.telegram,
+  });
+  const coordinator = new Coordinator({
+    ...{ registry, engines, accounts, cli, tasks, chat, settings, bus },
+    outside: telegramChannels,
+  });
+  const telegram = new TelegramBridge({
+    ...{ store: telegramStore, channels: telegramChannels, coordinator, api: telegramApi, bus },
+  });
+  const telegramPoller = new TelegramPoller({
+    ...{ channels: telegramChannels, bridge: telegram, api: telegramApi, settings, bus },
+  });
   const overview = new WorkspaceOverview({ registry, tasks, skills, runner });
   const fleet = new FleetView({ tasks, registry });
   const auditDb = new Database(config.auditDatabase, auditMigrations);
@@ -85,10 +111,15 @@ export function createServices({ config, runtime, builtin = builtinEngines, embe
     registry.allWorkspaces().forEach((workspace) => network.sync(workspace.id));
     await Promise.all(registry.accounts().map((account) => runtime.reap(account)));
     runner.start();
+    telegramPoller.start();
   };
-  const stop = () => Promise.all([runner.shutdown(), coordinator.shutdown()]);
+  const stop = () => {
+    telegramPoller.stop();
+    return Promise.all([runner.shutdown(), coordinator.shutdown()]);
+  };
   return {
     ...{ config, runtime, bus, db, tasks, chat, engines, registry, skills, accounts, clients, network, limits },
     ...{ taskService, runner, coordinator, overview, fleet, audit, scripts, start, stop },
+    ...{ telegramChannels, telegram, telegramPoller },
   };
 }

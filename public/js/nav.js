@@ -8,6 +8,7 @@ const LINKS = [
   { page: "agents", label: "Agents", icon: "grid" },
   { page: "tasks", label: "Tasks", icon: "tasks" },
   { page: "history", label: "History", icon: "clock" },
+  { page: "telegram", label: "Telegram", icon: "plane" },
   { page: "skills", label: "Skills", icon: "book" },
   { page: "connections", label: "Connections", icon: "link" },
 ];

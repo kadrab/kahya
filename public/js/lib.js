@@ -36,6 +36,7 @@ const ICONS = {
   grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   clock: "M12 21a9 9 0 1 0 0-18a9 9 0 0 0 0 18M12 7v5l3 2",
   swap: "M7 7h13M16 3l4 4l-4 4M17 17H4M8 13l-4 4l4 4",
+  plane: "M21 4L3 11l7 2l2 7zM10 13L21 4",
 };
 export function icon(name) {
   const ns = "http://www.w3.org/2000/svg",

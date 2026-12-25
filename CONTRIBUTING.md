@@ -15,7 +15,7 @@ An account only does work for its own workspace. Limits and errors do not change
 - **store/**: SQL. Append schema changes to `migrations.js` as a new version; never edit a released one.
 - **tools/**: what a coordinator can do, each as a name, a zod input and a function bound to a `Caller`. Add a capability here, once.
 - **http/, mcp/, scripting/**: translation only, no business rules. `mcp` offers the tools as MCP tools, `scripting` as a typed API for scripts.
-- **runtime/**: everything that runs outside our own logic: Docker, git, the script sandbox, the search model.
+- **runtime/**: everything that runs outside our own logic: Docker, git, the script sandbox, the search model, the Telegram Bot API.
 - **cli/**: the `kahya` command. It talks to the server over HTTP like any other client.
 - **services/index.js**: the only place where objects are wired together.
 
@@ -26,7 +26,7 @@ An account only does work for its own workspace. Limits and errors do not change
 - Pass dependencies through the constructor.
 - Answer permission questions through the `Caller` contract (`userCaller`, `ClientCaller`, `CoordinatorTurn`).
 - Throw `UserError` for anything the user should read. Do not swallow unexpected errors.
-- Treat agent output, reports, names agents give their tasks, the agent's git settings and scripts from a coordinator as untrusted data.
+- Treat agent output, reports, names agents give their tasks, the agent's git settings, scripts from a coordinator and whatever is written in a Telegram chat as untrusted data.
 - The audit log holds what was said, never code or diffs, and its rows are only added.
 - Comments explain why, not what.
 
@@ -47,3 +47,9 @@ KAHYA_HOME=/tmp/kahya-dev KAHYA_PORT=4790 KAHYA_PREFIX=kahya-dev npm start
 ```
 
 Then add an OpenCode account with the local model address `http://localhost:4811/v1` and choose the model `local/fake`.
+
+`dev/fake-telegram.js` is a Telegram Bot API with one group in which a person and a test bot write every few seconds. Start it, add `KAHYA_TELEGRAM_API=http://localhost:4812` to the instance above, and connect a chat with the token `42:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` and the chat id `-1001`.
+
+```bash
+node dev/fake-telegram.js
+```

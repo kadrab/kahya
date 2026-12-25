@@ -109,12 +109,13 @@ const freePort = () =>
 export async function createKahya({
   script = async () => `Done.\n${REPORT}`,
   shell = async () => ({ code: 0, out: "" }),
+  telegramApi,
 } = {}) {
   const home = tempDir();
   process.env.HOME = home; // project folders must be inside the home folder
   const config = loadConfig({ KAHYA_HOME: path.join(home, "data"), KAHYA_PORT: String(await freePort()) });
   const runtime = new FakeRuntime(config, script, shell);
-  const services = createServices({ config, runtime, builtin: [...builtinEngines, fakeEngine] });
+  const services = createServices({ config, runtime, builtin: [...builtinEngines, fakeEngine], telegramApi });
   const { registry } = services;
   const folders = {};
   for (const [name, project] of [

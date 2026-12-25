@@ -3,7 +3,7 @@ import { splitter } from "./panes.js";
 import { report } from "./tasks.js";
 
 const SEARCH_DELAY_MS = 350;
-const KINDS = { task: "Task", coordinator: "Coordinator chat" };
+const KINDS = { task: "Task", coordinator: "Coordinator chat", telegram: "Telegram chat" };
 let query = "";
 let timer;
 
@@ -50,7 +50,7 @@ const normalize = (item) => ({
   id: item.chat_id ?? item.id,
   title: item.title,
   workspace_id: item.workspace_id,
-  where: item.workspace ?? item.workspace_name,
+  where: (item.workspace ?? item.workspace_name) || KINDS[item.kind] || "Coordinator",
   at: item.at ?? item.updated_at,
   actors: Array.isArray(item.actors) ? item.actors : (item.actors || "").split(",").filter(Boolean),
   snippet: item.snippet,
@@ -66,11 +66,7 @@ const entry = (item, current) =>
     },
     h("strong", {}, item.title),
     item.snippet && h("span.snippet", {}, item.snippet),
-    h(
-      "span.mute",
-      {},
-      [item.where || "Coordinator", item.actors.join(" and "), time(item.at)].filter(Boolean).join(", "),
-    ),
+    h("span.mute", {}, [item.where, item.actors.join(" and "), time(item.at)].filter(Boolean).join(", ")),
   );
 
 function transcript(chat) {

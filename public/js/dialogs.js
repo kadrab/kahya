@@ -1,4 +1,4 @@
-import { $, h, api, app, act, toast, select, icon, COORD, wsOf, accOf, go } from "./lib.js";
+import { $, h, api, app, act, toast, select, icon, COORD, wsOf, accOf, go, workspaces } from "./lib.js";
 
 const dlg = $("#dlg");
 const input = (p = {}) => h("input", p);
@@ -436,4 +436,86 @@ export async function checkAccount(id) {
   toast(r.ok ? `Signed in: ${r.detail}` : "This account does not look signed in.");
   if (r.ok) await api(`/accounts/${id}/quota`, {});
   await app.refresh();
+}
+
+/** What Kahya does with what someone writes in a Telegram chat. */
+const TELEGRAM_LEVELS = [
+  ["ignore", "Ignored: kept here, never shown to the coordinator"],
+  ["listen", "Heard: the coordinator reads it and may answer"],
+  ["command", "Can ask for work"],
+];
+
+export const newTelegramChat = () =>
+  form(
+    "Connect a Telegram chat",
+    [
+      [
+        "token",
+        "Bot token",
+        input({ required: true, type: "password", autocomplete: "off", placeholder: "123456:ABC…" }),
+        "From @BotFather. It is kept in a file on this computer and is not shown again.",
+      ],
+      [
+        "chat",
+        "Chat",
+        input({ required: true, placeholder: "@channel or -1001234567890" }),
+        "The @name of a public channel or group, or the numeric id. Add the bot first; in a channel, as an administrator.",
+      ],
+      ["name", "Name", input({ placeholder: "Release room" }), "Leave empty to use the title of the chat."],
+      [
+        "workspace_id",
+        "Works for",
+        select(workspaces().map((w) => [w.id, w.name])),
+        "The only workspace this chat can start work in. It cannot be changed later.",
+      ],
+      [
+        "default_level",
+        "Someone new is",
+        select(TELEGRAM_LEVELS, "ignore"),
+        "You decide per person once they have written.",
+      ],
+    ],
+    (values) => api("/telegram", values),
+    "Connect",
+    ({ id }) => go("#/telegram/" + id),
+  );
+
+/** The limits of one chat: whether the coordinator listens and writes there, and how much it may start. */
+export function editTelegramChat(chat) {
+  const check = (on) => {
+    const box = input({ type: "checkbox" });
+    box.checked = !!on;
+    return box;
+  };
+  form(
+    `${chat.name} settings`,
+    [
+      ["name", "Name", input({ required: true, value: chat.name })],
+      [
+        "listening",
+        "The coordinator listens to this chat",
+        check(chat.listening),
+        "When off, messages are still kept here, but nobody is heard and nothing is started.",
+      ],
+      [
+        "can_reply",
+        "The coordinator may write in the chat",
+        check(chat.can_reply),
+        "What it learns from reports of this workspace can end up there. When off, it only tells you.",
+      ],
+      [
+        "default_level",
+        "Someone new is",
+        select(TELEGRAM_LEVELS, chat.default_level),
+        "Applies from their first message. People who already wrote keep what you set for them.",
+      ],
+      [
+        "starts_per_day",
+        "Task runs per day",
+        input({ type: "number", min: 0, max: 500, required: true, value: chat.starts_per_day }),
+        "How much work this chat can start in 24 hours, follow-ups and reviews included. 0 starts nothing.",
+      ],
+    ],
+    (values) => api("/telegram/" + chat.id, values, "PATCH"),
+  );
 }

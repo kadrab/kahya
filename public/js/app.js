@@ -8,6 +8,7 @@ import { drawNav } from "./nav.js";
 import { applyLayout, splitter } from "./panes.js";
 import { skillsPage } from "./skills.js";
 import { tasksPage } from "./tasks.js";
+import { telegramPage } from "./telegram.js";
 import { captureView, restoreView } from "./view-state.js";
 import { workspacePage } from "./workspace.js";
 
@@ -16,6 +17,7 @@ const PAGES = {
   agents: boardPage,
   tasks: tasksPage,
   history: historyPage,
+  telegram: telegramPage,
   workspace: workspacePage,
   skills: skillsPage,
   connections: clientsPage,
@@ -40,7 +42,8 @@ app.render = async () => {
   const content = await PAGES[route.page](route.id);
   if (current !== generation) return; // a newer render has started
   const samePage = shownPage === key;
-  if (samePage && $("details.menu[open]")) return scheduleRefresh(MENU_RETRY_MS); // do not close an open menu
+  // Do not close an open menu, or a list the user is choosing from while messages keep arriving.
+  if (samePage && $("details.menu[open], [data-hold]:focus")) return scheduleRefresh(MENU_RETRY_MS);
   const view = captureView();
   drawNav(route);
   $("#main").replaceChildren(content);

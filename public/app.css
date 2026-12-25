@@ -211,3 +211,14 @@ dialog .check { display: flex; gap: 10px; align-items: flex-start; } .check inpu
 .said.asked { justify-self: end; max-width: 85%; padding: 10px 15px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px 14px 3px 14px; } .said.asked > p:last-child { white-space: pre-wrap; }
 .note { padding-bottom: 28px; }
 .findings { padding-left: 14px; border-left: 3px solid var(--c); }
+
+/* Telegram: a chat kept here, with who is heard above it */
+.telegram .detail:not(.empty) { display: flex; flex-direction: column; overflow: hidden; } .telegram .detail > * { width: 100%; }
+.telegram .detail-head { flex: none; max-height: 60%; overflow: hidden auto; padding-bottom: 12px; border-bottom: 1px solid var(--line); } .telegram .facts { border: 0; padding-bottom: 6px; }
+.telegram .log { padding: 20px 0 8px; } .telegram .log > * { margin-inline: 0; max-width: 860px; }
+.telegram .follow { flex: none; padding-bottom: 20px; } .gap { margin: 6px 0; }
+.people { display: grid; gap: 8px; padding: 10px 0 4px; } .person { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; } .person .grow { min-width: 0; overflow-wrap: anywhere; } .person select { width: auto; flex: none; } .people > p { font-size: 13px; }
+.who { display: block; margin-bottom: 2px; color: var(--mute); font-size: 13px; }
+.msg.in, .msg.out { width: fit-content; max-width: min(85%, 640px); padding: 8px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px 14px 14px 3px; }
+.msg.out { margin-left: auto; background: var(--sunk); border-radius: 14px 14px 3px 14px; } .msg.unheard { border-style: dashed; }
+.msg.aside { padding-left: 12px; border-left: 3px solid var(--c, var(--line)); font-size: 14px; }

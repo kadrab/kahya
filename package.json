@@ -1,6 +1,6 @@
 {
   "name": "kahya",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Run several AI coding CLIs side by side in Docker, one container per account, and route each task to the right workspace.",
   "license": "MIT",
   "homepage": "https://github.com/kadrab/kahya",

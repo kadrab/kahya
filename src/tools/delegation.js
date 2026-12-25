@@ -13,7 +13,7 @@ type TaskResult = TaskSummary & { changed_files?: number; approval?: "waiting" |
 
 /**
  * What a coordinator can do, as plain definitions: a name, a description, a zod input and a function.
- * `mcp` and `codemode` only translate them. Every tool checks permissions through `caller` and does
+ * `mcp` and `scripting` only translate them. Every tool checks permissions through `caller` and does
  * not know who that is.
  *
  * @typedef {{ name: string, description: string, input: Record<string, import("zod").ZodType>,

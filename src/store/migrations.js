@@ -73,4 +73,8 @@ export const migrations = [
   ALTER TABLE clients ADD COLUMN mode TEXT NOT NULL DEFAULT 'mcp';
   ALTER TABLE clients ADD COLUMN skill_path TEXT NOT NULL DEFAULT '';
   `,
+  // A connection that runs scripts is stored as `script`; it was `code` before.
+  `
+  UPDATE clients SET mode = 'script' WHERE mode = 'code';
+  `,
 ];

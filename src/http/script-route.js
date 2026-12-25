@@ -1,15 +1,15 @@
-import { declareApi } from "../codemode/declarations.js";
-import { codeModeGuide } from "../codemode/guide.js";
-import { MAX_SECONDS } from "../services/code-mode.js";
+import { declareApi } from "../scripting/declarations.js";
+import { scriptingGuide } from "../scripting/guide.js";
+import { MAX_SECONDS } from "../services/script-runner.js";
 import { TASK_TYPES } from "../tools/delegation.js";
 import { clientTools } from "../tools/index.js";
 
 /**
- * Code mode for the user's own CLIs: the same tools as over MCP, offered as an API that a script
+ * Scripting for the user's own CLIs: the same tools as over MCP, offered as an API that a script
  * runs against. One request is one script.
  */
-export function codeRoute(app, services) {
-  const { clients, codeMode } = services;
+export function scriptRoute(app, services) {
+  const { clients, scripts } = services;
 
   /** A script waits inside Kahya, so one call may wait as long as the script may run. */
   const toolsFor = (request) => {
@@ -24,13 +24,13 @@ export function codeRoute(app, services) {
   };
 
   app.get(
-    "/code/api",
+    "/script/api",
     authorized((tools, request, reply) =>
-      reply.type("text/plain; charset=utf-8").send(codeModeGuide(declareApi(tools, TASK_TYPES))),
+      reply.type("text/plain; charset=utf-8").send(scriptingGuide(declareApi(tools, TASK_TYPES))),
     ),
   );
   app.post(
-    "/code",
-    authorized((tools, { body }) => codeMode.run({ code: body?.code, tools, seconds: body?.seconds })),
+    "/script",
+    authorized((tools, { body }) => scripts.run({ code: body?.code, tools, seconds: body?.seconds })),
   );
 }

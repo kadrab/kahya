@@ -85,3 +85,23 @@ test("an existing database keeps its projects and tasks when it is updated", () 
   assert.throws(() => db.run("INSERT INTO projects(workspace_id,name,path) VALUES('w','Q','/p')"), /UNIQUE/);
   db.close();
 });
+
+test("a connection that ran scripts under its earlier name keeps doing so after the update", () => {
+  const file = path.join(tempDir(), "old.db");
+  const old = new Sqlite(file);
+  migrations.slice(0, 5).forEach((sql) => old.exec(sql));
+  old.pragma("user_version = 5");
+  old.exec(`
+    INSERT INTO clients(id,name,engine,token_hash,mode,created_at) VALUES('desk','Desk','claude','h1','code',1);
+    INSERT INTO clients(id,name,engine,token_hash,mode,created_at) VALUES('folder','Folder','claude','h2','mcp',1);`);
+  old.close();
+  const db = new Database(file);
+  assert.deepEqual(
+    db.all("SELECT id, mode FROM clients ORDER BY id").map(({ id, mode }) => [id, mode]),
+    [
+      ["desk", "script"],
+      ["folder", "mcp"],
+    ],
+  );
+  db.close();
+});

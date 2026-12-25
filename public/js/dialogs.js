@@ -268,10 +268,10 @@ export function newClient() {
         "mode",
         "How it connects",
         select([
-          ["code", "Code mode: a skill that works in every folder"],
+          ["script", "Scripting: a skill that works in every folder"],
           ["mcp", "MCP: a folder where it can only delegate"],
         ]),
-        "Code mode adds a skill named kahya to the CLI's own skills. The CLI then writes one short script per request instead of calling a tool for every step.",
+        "Scripting adds a skill named kahya to the CLI's own skills. The CLI then writes one short script per request instead of calling a tool for every step.",
       ],
       ["name", "Connection name", input({ placeholder: "Main Claude" }), "Shows who sent a task."],
       [

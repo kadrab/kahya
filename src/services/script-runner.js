@@ -14,7 +14,7 @@ export const MAX_SECONDS = 590;
  *
  * The script decides nothing about permissions: each tool it calls is bound to its caller.
  */
-export class CodeMode {
+export class ScriptRunner {
   #sandbox;
 
   /** @param {{ sandbox: import("../runtime/code-sandbox.js").CodeSandbox }} dependencies */

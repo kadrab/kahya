@@ -6,16 +6,16 @@ import { main } from "../src/cli/main.js";
 import { CodeSandbox } from "../src/runtime/code-sandbox.js";
 import { REPORT, startServer } from "./support/kahya.js";
 
-/** A code mode connection for Claude Code, used the way its launcher would use it. */
+/** A scripting connection for Claude Code, used the way its launcher would use it. */
 function connect(kahya, input = {}) {
-  const { id } = kahya.clients.create({ engine: "claude", name: "Desk", mode: "code", ...input });
+  const { id } = kahya.clients.create({ engine: "claude", name: "Desk", mode: "script", ...input });
   const folder = path.join(kahya.config.dirs.clients, id);
   const file = path.join(folder, "connection.json");
   const { url, token } = JSON.parse(fs.readFileSync(file, "utf8"));
   const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
   const request = (pathname, init = {}) => fetch(url + pathname, { ...init, headers });
   const run = async (code, seconds) =>
-    (await request("/code", { method: "POST", body: JSON.stringify({ code, seconds }) })).json();
+    (await request("/script", { method: "POST", body: JSON.stringify({ code, seconds }) })).json();
   return { id, folder, file, token, request, run };
 }
 
@@ -64,7 +64,7 @@ test("a script that never stops is ended and does not hold up the server", async
 test("one script sends tasks to several agents, waits for all and returns only what matters", async (t) => {
   const kahya = await startServer(t, { script: async () => `Done.\n${REPORT}` });
   const { run, request } = connect(kahya);
-  const api = await (await request("/code/api")).text();
+  const api = await (await request("/script/api")).text();
   assert.match(api, /declare const kahya: \{/);
   assert.match(api, /dispatch\(input: \{[\s\S]*workspace: string;[\s\S]*\}\): Promise<TaskSummary>;/);
   assert.match(api, /waitForTasks\(/);
@@ -117,7 +117,7 @@ test("wrong input and long output are answered in a way a model can act on", asy
   const long = await run("return 'x'.repeat(100000)");
   assert.equal(long.truncated, true);
   assert.ok(JSON.stringify(long).length < 30_000);
-  const empty = await request("/code", { method: "POST", body: JSON.stringify({ code: " " }) });
+  const empty = await request("/script", { method: "POST", body: JSON.stringify({ code: " " }) });
   assert.equal(empty.status, 400);
   assert.match((await run("return 1", 9999)).error, /time limit/);
 });
@@ -133,14 +133,14 @@ test("the skill for the CLI holds no token, and disconnecting takes it away with
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.ok(!JSON.stringify(kahya.db.all("SELECT * FROM clients")).includes(token));
 
-  const second = kahya.clients.create({ engine: "claude", name: "Other", mode: "code", workspace_id: "workspace-1" });
+  const second = kahya.clients.create({ engine: "claude", name: "Other", mode: "script", workspace_id: "workspace-1" });
   const secondSkill = path.join(kahya.home, `.claude/skills/kahya-${second.id}/SKILL.md`);
   assert.match(fs.readFileSync(secondSkill, "utf8"), /only the workspace "Workspace 1"/);
 
   kahya.clients.revoke(id);
   assert.ok(!fs.existsSync(skill) && !fs.existsSync(file) && fs.existsSync(secondSkill));
-  assert.equal((await request("/code/api")).status, 401);
-  assert.equal((await fetch(`http://127.0.0.1:${kahya.config.port}/code/api`)).status, 401);
+  assert.equal((await request("/script/api")).status, 401);
+  assert.equal((await fetch(`http://127.0.0.1:${kahya.config.port}/script/api`)).status, 401);
 });
 
 test("the command line runs a script through the connection it is started with", async (t) => {

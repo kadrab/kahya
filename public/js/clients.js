@@ -52,7 +52,7 @@ function clientCard(client) {
       ),
       h("button", { onclick: act(() => revoke(client)) }, "Disconnect"),
     ),
-    client.mode === "code" ? codeModeUse(client, engine, area) : mcpUse(client, engine),
+    client.mode === "script" ? scriptUse(client, engine, area) : mcpUse(client, engine),
   );
 }
 
@@ -62,7 +62,7 @@ const mcpUse = (client, engine) => [
   h("p.mute", {}, GUARDS[engine.clientGuard]),
 ];
 
-const codeModeUse = (client, engine, area) => [
+const scriptUse = (client, engine, area) => [
   h(
     "p",
     {},

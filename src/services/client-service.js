@@ -13,14 +13,14 @@ const SKILL_NAME = "kahya";
 const SKILL_FILE = "SKILL.md";
 const CONNECTION_FILE = "connection.json";
 const LAUNCHER = "kahya";
-export const MODES = ["code", "mcp"];
+export const MODES = ["script", "mcp"];
 
 /**
  * Connects the user's own CLI as a coordinator. Each connection has its own token, of which only a
  * hash is stored, and a folder with what that CLI needs.
  *
  * - `mcp`: the CLI is started in the connection folder, where it has the MCP server and little else.
- * - `code`: a skill in the CLI's own skill folder, so it can delegate from any folder by running the
+ * - `script`: a skill in the CLI's own skill folder, so it can delegate from any folder by running the
  *   launcher of the connection.
  */
 export class ClientService {
@@ -79,7 +79,7 @@ export class ClientService {
     const label = name?.trim() || engine.name;
     const id = this.#freeId(slugify(label) || engine.id);
     const token = newSecret();
-    const skillPath = mode === "code" ? this.#installSkill(id, engine, workspace, token) : "";
+    const skillPath = mode === "script" ? this.#installSkill(id, engine, workspace, token) : "";
     if (mode === "mcp")
       this.#writeFiles(this.#folder(id), engine.client.files({ url: `${this.#url}/mcp`, token }, CLIENT_INSTRUCTIONS));
     this.#db.run(
@@ -151,7 +151,7 @@ export class ClientService {
   }
 
   #command(client) {
-    if (client.mode === "code") return `${shellQuote(path.join(this.#folder(client.id), LAUNCHER))} api`;
+    if (client.mode === "script") return `${shellQuote(path.join(this.#folder(client.id), LAUNCHER))} api`;
     const { command } = this.#engines.get(client.engine).client;
     return `cd ${shellQuote(this.#folder(client.id))} && ${command.map(shellQuote).join(" ")}`;
   }

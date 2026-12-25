@@ -38,7 +38,7 @@ const COMMANDS = {
   install: (args, { env, out }) => desktopApp(env).install(out),
   uninstall: (args, { env, out }) => desktopApp(env).uninstall(out),
   api: async (args, { env, out }) => {
-    const { text } = await answerOf(loadConnection(env), { method: "GET", pathname: "/code/api" });
+    const { text } = await answerOf(loadConnection(env), { method: "GET", pathname: "/script/api" });
     out(text);
   },
   run: async (args, { env, stdin, out }) => {
@@ -46,7 +46,7 @@ const COMMANDS = {
     const code = file ? fs.readFileSync(file, "utf8") : await readAll(stdin);
     const { text } = await answerOf(loadConnection(env), {
       method: "POST",
-      pathname: "/code",
+      pathname: "/script",
       body: { code, seconds },
     });
     out(JSON.stringify(JSON.parse(text), null, 1));

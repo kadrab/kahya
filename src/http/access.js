@@ -9,13 +9,13 @@ const HEADERS = {
     "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
 };
 
-const CONNECTION_ROUTES = new Set(["/mcp", "/code", "/code/api"]);
+const CONNECTION_ROUTES = new Set(["/mcp", "/script", "/script/api"]);
 
 const readCookie = (request) => new RegExp(`(?:^|; )${COOKIE}=([^;]+)`).exec(request.headers.cookie || "")?.[1];
 
 /**
  * Access to the UI. Containers can reach the host, so listening on 127.0.0.1 is not enough; every
- * request needs the token. /mcp and /code check the token of a connection themselves.
+ * request needs the token. /mcp and /script check the token of a connection themselves.
  */
 export function protectUi(app, { port, uiToken }) {
   const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);

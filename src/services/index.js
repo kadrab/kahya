@@ -14,7 +14,6 @@ import { AuditLog } from "./audit-log.js";
 import { WorkspaceOverview } from "./workspace-overview.js";
 import { ClientService } from "./client-service.js";
 import { CliRunner } from "./cli-runner.js";
-import { CodeMode } from "./code-mode.js";
 import { Coordinator } from "./coordinator.js";
 import { EngineCatalog } from "./engine-catalog.js";
 import { FleetView } from "./fleet-view.js";
@@ -23,6 +22,7 @@ import { TurnExecutor } from "./turn-executor.js";
 import { UsageLimits } from "./usage-limits.js";
 import { NetworkService } from "./network-service.js";
 import { Registry } from "./registry.js";
+import { ScriptRunner } from "./script-runner.js";
 import { SkillInstaller } from "./skill-installer.js";
 import { SkillLibrary } from "./skill-library.js";
 import { SkillSelector } from "./skill-selector.js";
@@ -77,7 +77,7 @@ export function createServices({ config, runtime, builtin = builtinEngines, embe
   const fleet = new FleetView({ tasks, registry });
   const auditDb = new Database(config.auditDatabase, auditMigrations);
   const audit = new AuditLog({ store: new AuditStore(auditDb), embedder, registry, tasks, clients, bus });
-  const codeMode = new CodeMode({ sandbox: new CodeSandbox() });
+  const scripts = new ScriptRunner({ sandbox: new CodeSandbox() });
 
   const start = async () => {
     skills.seed();
@@ -89,6 +89,6 @@ export function createServices({ config, runtime, builtin = builtinEngines, embe
   const stop = () => Promise.all([runner.shutdown(), coordinator.shutdown()]);
   return {
     ...{ config, runtime, bus, db, tasks, chat, engines, registry, skills, accounts, clients, network, limits },
-    ...{ taskService, runner, coordinator, overview, fleet, audit, codeMode, start, stop },
+    ...{ taskService, runner, coordinator, overview, fleet, audit, scripts, start, stop },
   };
 }

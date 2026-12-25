@@ -10,14 +10,15 @@ Each workspace has its own AI accounts and its own project folders, and the two 
 flowchart TB
     UI[Web UI] -->|JSON, WebSocket| HTTP[http]
     CLI[Your own CLI] -->|MCP with its own token| MCP[mcp]
-    CLI -->|a script, with the same token| CODE[codemode]
+    CLI -->|kahya run, a script| CMD[cli: the kahya command]
+    CMD -->|POST /script with the token of the connection| SCR[scripting: one script per request, in a sandbox]
     COORD[Built-in coordinator container] -->|MCP, only during a reply| MCP
     HTTP --> SVC[services]
     MCP --> TOOLS[tools]
-    CODE --> TOOLS
+    SCR -->|the script calls| TOOLS
     TOOLS --> SVC
-    SVC --> STORE[store: SQLite]
-    SVC --> AUDIT[store: audit log, its own SQLite file]
+    SVC --> STORE[store: kahya.db]
+    SVC -->|what was said, through events| AUDIT[store: audit.db]
     SVC --> ENG[engines: CLI adapters]
     SVC --> RUN[runtime: Docker, git, project copies]
     RUN --> C1[Account container]
@@ -27,18 +28,20 @@ flowchart TB
     PROXY --> NET[Listed hosts]
 ```
 
-| Folder     | Responsibility                                                                         |
-| ---------- | -------------------------------------------------------------------------------------- |
-| `engines`  | One adapter per CLI: how to log in, run, parse output, read quota and connect over MCP |
-| `services` | Rules for workspaces, accounts, tasks, skills, connections and the coordinator         |
-| `store`    | SQLite access and versioned migrations                                                 |
-| `runtime`  | Containers, isolated git, project copies, the script sandbox and the search model      |
-| `tools`    | What a coordinator can do, defined once                                                |
-| `mcp`      | The tools as MCP tools                                                                 |
-| `codemode` | The tools as a typed API that a script is written against                              |
-| `cli`      | The `kahya` command: run a script, open the window, install as an app                  |
-| `http`     | REST API, WebSockets, terminal and access checks                                       |
-| `public`   | Web UI in plain JavaScript modules, without a build step                               |
+The web UI reaches the services directly. A coordinator, whichever it is and however it connects, only reaches them through `tools`.
+
+| Folder      | Responsibility                                                                         |
+| ----------- | -------------------------------------------------------------------------------------- |
+| `engines`   | One adapter per CLI: how to log in, run, parse output, read quota and connect over MCP |
+| `services`  | Rules for workspaces, accounts, tasks, skills, connections and the coordinator         |
+| `store`     | SQLite access and versioned migrations                                                 |
+| `runtime`   | Containers, isolated git, project copies, the script sandbox and the search model      |
+| `tools`     | What a coordinator can do, defined once                                                |
+| `mcp`       | The tools as MCP tools                                                                 |
+| `scripting` | The tools as a typed API that a script is written against                              |
+| `cli`       | The `kahya` command: print the API, run a script, open the window, install as an app   |
+| `http`      | REST API, WebSockets, terminal and access checks                                       |
+| `public`    | Web UI in plain JavaScript modules, without a build step                               |
 
 The server runs directly on your computer and uses Node.js, Fastify, dockerode, the MCP SDK, SQLite, QuickJS (as WebAssembly) and, optionally, transformers.js.
 
@@ -51,6 +54,12 @@ The server runs directly on your computer and uses Node.js, Fastify, dockerode, 
 5. The adapter turns the output into common events, which are stored and streamed to the UI.
 6. The report is read and the diff is counted. The report's Title line becomes the name of the task. Claude Code returns the report as fields that follow a schema; for other CLIs, and as a fallback, it is a labelled block at the end of the reply.
 7. The user applies or dismisses the changes. Applying patches the original folder and does not commit.
+
+`AuditLog` hears when a task is queued and when it finishes and keeps the request and the report; see [Audit log](#audit-log).
+
+### Many tasks at once
+
+Each account runs one task at a time and has its own queue, so the number of accounts is the number of tasks that run side by side. `FleetView` puts the current state together for the Agents page (`GET /api/fleet`): per account the running task with its last lines of output, the tasks that wait behind it and whether the account is paused by a usage limit, plus the tasks that settled last. Live output is not a second channel; the page adds the same WebSocket events the task page shows. A coordinator gets the same picture from `running_tasks` and stops a task with `cancel_task`.
 
 A follow-up goes to the same account, the same session and the same copy. If the CLI reported no session, the earlier requests and reports are sent along. When a limit is reached, the task stops with the status "Limit reached"; it is never moved. Changes left by a task that stopped early still wait for approval. When the server stops, it stops running tasks as well.
 
@@ -165,7 +174,12 @@ A container carries the id of its image and a version of its options as labels. 
 
 ### Your own CLI
 
-Each connection has its own token and a folder in `~/.kahya/connections` with the MCP settings, instructions and as many tool restrictions as that CLI supports. Only a hash of the token is stored in the database. Disconnecting invalidates it at once.
+Each connection has its own token and a folder in `~/.kahya/connections`. Only a hash of the token is stored in the database. Disconnecting invalidates it at once and removes the files that hold or use it.
+
+A connection is one of two types, and both offer the same tools:
+
+- **Scripting.** A skill in the CLI's own skill folder, so the CLI can delegate from any folder. It writes one script per request; see [Scripting](#scripting).
+- **MCP.** The connection folder holds the MCP settings, instructions and as many tool restrictions as that CLI supports. The CLI is started in that folder and calls one tool per step.
 
 A connection can cover all workspaces or just one. A connection to all workspaces sees reports from all of them in one conversation, so it could carry information from one to another. Use one connection per workspace when that matters.
 
@@ -194,29 +208,16 @@ Defined once in `src/tools`, each bound to the `Caller` it is created for.
 
 There is deliberately no tool to apply changes. That approval stays in the web UI.
 
-### Code mode
+## Scripting
 
-Over MCP a model calls one tool per step and reads every result. In code mode it gets the same tools as a TypeScript declaration (`GET /code/api`, about a thousand tokens) and writes one script per request (`POST /code`). The idea and the wording of the instructions follow Cloudflare's Code Mode.
+A coordinator connected by scripting reads the tools once, as a TypeScript declaration (`GET /script/api`), and then writes one small JavaScript function per request (`POST /script`) instead of calling one tool per step. The idea follows Cloudflare's Code Mode.
 
-```mermaid
-sequenceDiagram
-    participant C as Your CLI
-    participant K as kahya command
-    participant S as Kahya server
-    participant Q as Sandbox
-    C->>K: kahya run, script on standard input
-    K->>S: POST /code with the token of the connection
-    S->>Q: Run the script with the tools of this caller
-    Q->>S: kahya.dispatch(...), kahya.waitForTasks(...)
-    S-->>K: result, logs, error
-    K-->>C: JSON
-```
+- **Isolation.** `CodeSandbox` runs each script in a thread of its own, inside a QuickJS interpreter compiled to WebAssembly. There is no file system, network, timer or Node.js object inside.
+- **Time.** A script may compute for five seconds and run for 110 seconds, or up to 590 when asked. Waiting for agents does not count as computing, and the server keeps answering meanwhile.
+- **Permissions.** The only things a script can reach are functions made from the tools, each bound to the caller of the request. A script can do exactly what its connection could do over MCP.
+- **Results.** The return value and the log come back, cut to 24,000 characters.
 
-- **Isolation.** `CodeSandbox` runs each script in a thread of its own, inside a QuickJS interpreter compiled to WebAssembly with a memory limit. There is no file system, network, timer or Node.js object inside; `node:vm` is not used because it is not a security boundary.
-- **Time.** A script may compute for five seconds in total; waiting for agents does not count. One that loops is interrupted, and because it runs in its own thread the server keeps answering meanwhile. When the overall time is up the thread is ended, whatever the script is doing.
-- **Permissions.** The only things a script can reach are functions made from the tools, and each of those belongs to the caller of the request. A script can therefore do exactly what its connection could do over MCP, and its input is validated the same way. Nothing a script contains can widen that.
-- **Results.** The return value and what was written with `console.log` come back, cut to about 6,000 tokens. A script may run for 110 seconds, or up to 590 when asked.
-- **Connection.** `ClientService` writes the token to `connections/<id>/connection.json`, a launcher next to it, and a skill into the CLI's own skill folder. The skill names the launcher and holds neither the token nor the API, so it does not go stale. Disconnecting removes all three.
+The full design, with the path of a script, the sandbox, the limits, the permission chain and the files involved, is in [Scripting](scripting.md).
 
 ## Audit log
 
@@ -232,6 +233,10 @@ sequenceDiagram
 `SkillSelector` puts together the skills of a task from three sources: what the sender named, skills marked `kahya-auto` for this kind of task (`software-architecture` and `static-analysis` for every task in a project), and skills whose description or trigger words appear in the request. The marks live under `metadata` in a skill's front matter, which CLIs pass over.
 
 A profile (`agent-profiles.js`) is a predefined agent: instructions that are written into the request, so that every CLI receives them, and a few facts such as whether it needs a project. `research` is the first one.
+
+## Running as an app
+
+`kahya install` (macOS) writes a login service to `~/Library/LaunchAgents`, which starts the server when you log in, and `~/Applications/Kahya.app`, whose only job is to open the window. Both point at this checkout and the data stays in `KAHYA_HOME`; `kahya uninstall` removes them and leaves the data. The web UI also carries a manifest, so a browser can install it as an app.
 
 ## Adding a CLI
 
@@ -249,3 +254,5 @@ Users can define a simple CLI in the UI. For full support, add an adapter in `sr
 - The audit log has no retention setting, and what an agent says outside a code block is kept even if it quotes code.
 - Skills are matched by words, in English and Turkish. A request in another language only gets the skills that belong to every task of its kind.
 - Installing as an app is only implemented for macOS.
+- Whether a CLI runs `kahya run` with a script on standard input without asking depends on how it matches the skill's `allowed-tools` line. That has not been confirmed for every CLI.
+- A script that needs longer than its time limit is ended; tasks it started keep running, and the coordinator has to look at them again with a new script.

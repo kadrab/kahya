@@ -22,7 +22,7 @@ function onlyConnection(root) {
   if (found.length === 1) return path.join(root, found[0], FILE);
   const hint = found.length
     ? `There are several connections (${found.join(", ")}). Run the "kahya" file inside the folder of one of them`
-    : 'No code mode connection yet. Open Kahya, go to Connections and choose "Connect a CLI"';
+    : 'No scripting connection yet. Open Kahya, go to Connections and choose "Connect a CLI"';
   throw new UserError(`${hint}.`);
 }
 

@@ -15,7 +15,7 @@ const delegationRules = ({
 - Reply in the user's language, short and plain.`;
 
 const DELEGATION_RULES = delegationRules({ list: "list_workspaces", continueTask: "continue_task" });
-export const CODE_MODE_RULES = delegationRules({
+export const SCRIPTING_RULES = delegationRules({
   list: "kahya.listWorkspaces()",
   continueTask: "kahya.continueTask()",
 });

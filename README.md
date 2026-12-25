@@ -11,7 +11,7 @@ _Kahya_ is the Turkish word for a steward: someone who hands out the work and as
 ## What it does
 
 - **Hard separation.** Accounts never do work for another workspace, not even when a usage limit is reached. The server and the database enforce this, not a prompt.
-- **Drive it from your own CLI.** Claude Code, Codex, OpenCode, Kimi or Grok become the coordinator: they hand work to the agents from any folder and Kahya only carries it out. In code mode the CLI writes one short script per request instead of one tool call per step.
+- **Drive it from your own CLI.** Claude Code, Codex, OpenCode, Kimi or Grok become the coordinator: they hand work to the agents from any folder and Kahya only carries it out. With scripting the CLI writes one short script per request instead of one tool call per step.
 - **Many agents at once.** The Agents page shows every account live: what it runs, what waits behind it, with a stop button on each.
 - **Your subscriptions.** You sign in through each CLI's own login screen. Kahya never asks for an API key and never reads the credentials.
 - **Limited network.** Containers only reach their AI provider, package registries and hosts you allow.
@@ -87,7 +87,7 @@ If a task needs a host that is not allowed, for example `github.com` or a privat
 
 Your CLI is the coordinator; Kahya does the work with its agents. Open **Connections**, choose **Connect a CLI** and pick how it connects.
 
-**Code mode** (the default) adds a skill named `kahya` to the CLI's own skills, for Claude Code in `~/.claude/skills/kahya`. Start the CLI in any folder, as you always do, and ask:
+**Scripting** (the default) adds a skill named `kahya` to the CLI's own skills, for Claude Code in `~/.claude/skills/kahya`. Start the CLI in any folder, as you always do, and ask:
 
 > Have the Workspace 1 agents fix the login bug and add a test, and let the research agent compare rate limiters meanwhile.
 
@@ -194,7 +194,7 @@ flowchart LR
 4. The CLI runs in the container. Its output is streamed to the UI and reduced to a short report.
 5. You review the diff and apply it to the original folder.
 
-[docs/architecture.md](docs/architecture.md) covers the components, the MCP tools and the isolation model.
+[docs/architecture.md](docs/architecture.md) covers the components, the tools and the isolation model. [docs/scripting.md](docs/scripting.md) covers how a CLI of your own drives Kahya with scripts.
 
 ## Security and limits
 

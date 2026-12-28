@@ -50,25 +50,31 @@ export function setLayoutOption(name, value) {
 export function splitter(name, mirrored = false) {
   const pane = PANES[name];
   const grows = pane.grows * (mirrored ? -1 : 1);
+  const side = grows > 0 ? "left" : "right";
+  // What is on the screen, which a small window keeps below the saved width.
+  const shownWidth = (bar) => parseFloat(getComputedStyle(bar)[side]) || widthOf(name);
   const drag = (down) => {
     down.preventDefault();
-    const start = widthOf(name);
+    const bar = down.currentTarget;
+    const start = shownWidth(bar);
     const move = (event) => setWidth(name, start + (event.clientX - down.clientX) * grows);
     const stop = () => {
       removeEventListener("pointermove", move);
       removeEventListener("pointerup", stop);
       root.classList.remove("resizing");
+      bar.classList.remove("dragged");
     };
     // On the window, so the drag survives a redraw of the page.
     addEventListener("pointermove", move);
     addEventListener("pointerup", stop);
     root.classList.add("resizing");
+    bar.classList.add("dragged");
   };
   const nudge = (event) => {
     const direction = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
     if (!direction) return;
     event.preventDefault();
-    setWidth(name, widthOf(name) + direction * grows * STEP);
+    setWidth(name, shownWidth(event.currentTarget) + direction * grows * STEP);
   };
   return h(`.splitter.at-${name}${mirrored ? ".mirrored" : ""}`, {
     role: "separator",

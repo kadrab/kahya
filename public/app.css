@@ -100,7 +100,8 @@ strong[class^=tone-] { color: var(--tone); }
 .said-row { display: flex; gap: 12px; } .said-body { flex: 1; min-width: 0; display: grid; gap: 6px; overflow-wrap: anywhere; } .said-who { font-size: 14px; } .said-body > * { min-width: 0; margin: 0; }
 
 /* Chat */
-.chat-page { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) min(var(--pane-rail, 440px), 62%); height: 100%; }
+/* --rail places both the panel and the bar on its border, so the two cannot come apart. */
+.chat-page { --rail: min(var(--pane-rail, 440px), 62%); position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--rail); height: 100%; }
 .chat-page.rail-hidden, .chat-page.rail-wide { grid-template-columns: minmax(0, 1fr); } .rail-wide > .chat, .rail-wide > .splitter { display: none; }
 .chat-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 20px 0 14px; border-bottom: 1px solid var(--line); } .chat-head h1 { flex: 1 1 240px; min-width: 0; font-size: 22px; overflow-wrap: anywhere; } .chat-head button { display: inline-flex; align-items: center; gap: 8px; }
 .chip.fixed { border: 1px solid var(--line); white-space: nowrap; } .passed { font-size: 14px; }
@@ -237,12 +238,12 @@ dialog .check { display: flex; gap: 10px; align-items: flex-start; } .check inpu
 /* Panes the user resizes: a bar on the border, placed by the same variable that sets the width. */
 .splitter { position: absolute; top: 0; bottom: 0; z-index: 3; width: 11px; margin-left: -6px; cursor: col-resize; touch-action: none; }
 .splitter::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 3px; border-radius: 2px; transition: background .15s; }
-.splitter:hover::after, .splitter:focus-visible::after, .resizing .splitter::after { background: var(--mute); }
+.splitter:hover::after, .splitter:focus-visible::after, .splitter.dragged::after { background: var(--mute); }
 .splitter:focus-visible { outline: none; }
 .splitter.at-nav { position: fixed; left: var(--pane-nav, 256px); }
 .splitter.at-list { left: var(--pane-list, 330px); }
-.splitter.at-rail { right: var(--pane-rail, 300px); margin: 0 -5px 0 0; }
-.splitter.at-rail.mirrored { right: auto; left: var(--pane-rail, 300px); margin: 0 0 0 -6px; }
+.splitter.at-rail { right: var(--rail); margin: 0 -5px 0 0; }
+.splitter.at-rail.mirrored { right: auto; left: var(--rail); margin: 0 0 0 -6px; }
 .resizing, .resizing * { cursor: col-resize !important; user-select: none; }
 
 /* Agents: one tile per account, live */

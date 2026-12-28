@@ -3,7 +3,7 @@ import { UserError } from "../errors.js";
 import { IS_OPEN } from "../store/task-store.js";
 import { slugify } from "../text.js";
 import { suggestProjectCommands } from "../runtime/project-checks.js";
-import { foldersOverlap, resolveProjectFolder } from "../runtime/project-folder.js";
+import { foldersOverlap, listFolders, resolveProjectFolder } from "../runtime/project-folder.js";
 
 export const COORDINATOR_WORKSPACE = "coordinator"; // special workspace without projects
 const COLORS = ["#3f86d0", "#2f9e6e", "#c4559d", "#c98a1f", "#7d6bdb", "#1f9aa3"];
@@ -182,6 +182,11 @@ export class Registry {
   /** Also finds removed ones. */
   project(id) {
     return this.#db.get("SELECT * FROM projects WHERE id=?", id);
+  }
+
+  /** What can be chosen as a project, one level at a time. */
+  browseFolders(folder) {
+    return listFolders(folder);
   }
 
   addProject({ workspace_id: workspaceId, path: folder, name, setup_command = "", check_command = "" }) {

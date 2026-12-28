@@ -101,12 +101,22 @@ function recover({ reason, exitCode }) {
   );
 }
 
+/** The system's folder window; the page gets the path, or null when the user cancels. */
+async function chooseFolder() {
+  const { filePaths } = await dialog.showOpenDialog(window, {
+    defaultPath: app.getPath("home"),
+    properties: ["openDirectory"],
+  });
+  return filePaths[0] ?? null;
+}
+
 const showPage = () => (page ? window?.loadURL(page) : window?.loadFile(path.join(ROOT, "desktop", "starting.html")));
 
 /** The window comes first, so a start that takes long or fails is not a Dock icon with nothing behind it. */
 async function start() {
   const config = loadConfig(process.env);
   app.dock?.setIcon(DOCK_ICON); // from a checkout the Dock would show Electron's own
+  ipcMain.handle("folder:choose", chooseFolder);
   openWindow();
   app.on("activate", () => (window ? window.show() : openWindow()));
   if (!(await connect(config))) return app.quit();

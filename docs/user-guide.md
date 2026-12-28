@@ -23,7 +23,7 @@ Kahya needs Docker running. Start it with `make`, or install the [desktop app](d
 ![The first page lists the steps of the setup](screenshots/setup.jpg)
 
 1. **Create a workspace.** A workspace is one client, team or topic. Accounts of a workspace only ever work for that workspace.
-2. **Add a folder.** This is a project: a folder on your computer that only the accounts of this workspace can see.
+2. **Add a folder.** This is a project: a folder on your computer that only the accounts of this workspace can see. Type its path or choose it with **Browse…**.
 3. **Add an account.** Pick a CLI, such as Claude Code or Codex, and sign in through the terminal that opens. An account runs in a container of its own.
 4. Optional: **a coordinator account**, under Connections. It splits requests among the accounts and answers in your chats. Without it you send each task to an account yourself.
 

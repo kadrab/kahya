@@ -36,6 +36,7 @@ function registryRoutes(app, { registry, engines, skills, bus, ...services }) {
     "/api/workspaces/:id",
     done(({ params, body }) => registry.updateWorkspace(params.id, body)),
   );
+  app.get("/api/folders", async ({ query }) => registry.browseFolders(query.path));
   app.post("/api/projects", async ({ body }) => registry.addProject(body));
   app.patch(
     "/api/projects/:id",

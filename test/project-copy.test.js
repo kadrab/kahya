@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { ProjectCopy } from "../src/runtime/project-copy.js";
-import { foldersOverlap, resolveProjectFolder } from "../src/runtime/project-folder.js";
+import { foldersOverlap, listFolders, resolveProjectFolder } from "../src/runtime/project-folder.js";
 import { createRepo, sh, tempDir } from "./support/kahya.js";
 
 async function copyOf(project, options) {
@@ -208,6 +208,21 @@ test("folder checks", () => {
     assert.throws(() => resolveProjectFolder(input, root), undefined, input);
   assert.ok(foldersOverlap("/a/b", "/a/b/c"));
   assert.ok(!foldersOverlap("/a/b", "/a/bc"));
+});
+
+test("choosing a folder only shows what could be added", () => {
+  const root = tempDir();
+  for (const folder of [".ssh", "Library", "code/shop/Library", "code/.git", "Apps"])
+    fs.mkdirSync(path.join(root, folder), { recursive: true });
+  fs.writeFileSync(path.join(root, "notes.txt"), "");
+  fs.symlinkSync("/etc", path.join(root, "elsewhere"));
+  const home = fs.realpathSync(root);
+  assert.deepEqual(listFolders("", root), { path: home, parent: null, folders: ["Apps", "code"] });
+  assert.deepEqual(listFolders("~", root).folders, ["Apps", "code"]);
+  assert.deepEqual(listFolders("~/code", root), { path: path.join(home, "code"), parent: home, folders: ["shop"] });
+  assert.deepEqual(listFolders(`${home}/code/shop/`, root).folders, ["Library"], "only a system folder in the home");
+  for (const input of ["/etc", "~/.ssh", "~/Library", "~/elsewhere", "~/code/../..", "~/missing", "~/notes.txt"])
+    assert.throws(() => listFolders(input, root), undefined, input);
 });
 
 test("without the history, old commits stay out of the copy and changes still apply", async () => {

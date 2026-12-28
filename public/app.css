@@ -340,3 +340,6 @@ fieldset { margin: 18px 0 0; padding: 0; border: 0; min-width: 0; } legend { pad
 .nav-thread .nav-row > .nav-tool:last-child { display: none; } .nav-thread .nav-row:hover > .nav-tool:last-child, .nav-thread .nav-row:focus-within > .nav-tool:last-child { display: grid; }
 /* The choices wrap among themselves; the send button keeps its place at the end. */
 .picks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1; min-width: 0; } .composer-foot:has(.picks) { flex-wrap: nowrap; align-items: flex-end; } .picks .pick { min-width: 0; } .picks select { min-width: 0; max-width: 170px; text-overflow: ellipsis; }
+.folder-path { display: flex; gap: 8px; margin: 6px 0; } .folder-path input { flex: 1; min-width: 0; margin: 0; } .folder-path button { flex: none; }
+.folder-list { display: grid; max-height: 240px; overflow: auto; margin: 0 0 6px; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-control); } .folder-list[hidden] { display: none; }
+.folder-list button { padding: 6px 10px; border: 0; background: none; text-align: left; font-weight: 400; } .folder-list button:hover, .folder-list button:focus-visible { background: var(--sunk); } .folder-list p { margin: 6px 10px; }

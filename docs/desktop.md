@@ -10,7 +10,7 @@ Kahya also runs as a desktop app on macOS, Windows and Linux. The app is a windo
 | `desktop/server-process.js` | Uses the Kahya that answers on the port, or starts one and waits for it                |
 | `desktop/starting.html`     | What the window shows until the server answers                                         |
 | `desktop/updates.js`        | Looks for a new release, downloads and installs it when the user says so               |
-| `desktop/preload.cjs`       | Gives the page a few named calls for updates, and nothing else of Electron             |
+| `desktop/preload.cjs`       | Gives the page a few named calls, for updates and choosing a folder, and nothing else  |
 | `public/js/desktop.js`      | The line at the foot of the menu that shows the version and the next step of an update |
 | `src/server.js`             | Builds and starts Kahya; used by `src/main.js` and so by the app                       |
 

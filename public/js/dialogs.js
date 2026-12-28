@@ -15,6 +15,7 @@ import {
   workspaces,
   projectsIn,
 } from "./lib.js";
+import { folderField } from "./folder-field.js";
 
 const dlg = $("#dlg");
 export const input = (p = {}) => h("input", p);
@@ -167,12 +168,7 @@ export const newProject = (w) =>
   form(
     `Add a folder to ${w.name}`,
     [
-      [
-        "path",
-        "Folder path",
-        input({ required: true, placeholder: "~/code/project" }),
-        "Only accounts in this workspace can see this folder.",
-      ],
+      ["path", "Folder path", folderField("Folder path", "Only accounts in this workspace can see this folder.")],
       ["name", "Project name", input(), "Leave empty to use the folder name."],
     ],
     (v) => api("/projects", { ...v, workspace_id: w.id }),

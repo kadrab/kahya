@@ -168,7 +168,7 @@ Asked to work in a workspace, it splits a request into parts, gives each to the 
 Needs the built-in coordinator. Create a bot with @BotFather, add it to your channel (as an administrator) or group, and connect it under **Messaging**, on the page of the workspace, with the bot's token and the chat's @name or id. From then on every message is kept there, as it arrives.
 
 - **Works for** one workspace, or one project of it. Nothing written in the chat can start work anywhere else. Connect one chat per project to keep their messages apart; each stands under its project in the menu.
-- **Who is heard** lists everyone who wrote. _Ignored_ is kept for you and never shown to the coordinator, _Heard_ is read and may be answered, _Can ask for work_ may also have tasks started. Someone new gets what you chose in the settings; it starts as Ignored.
+- **Who is heard** lists everyone who wrote. _Ignored_ is kept for you and never shown to the coordinator, _Heard_ is read and may be answered, _Can ask for work_ may also have tasks started. Someone who writes for the first time gets what you chose in the settings, Ignored unless you change it. Changing that later does not change the people who already wrote; they are listed in the settings by name.
 - **Settings** hold the rest of the limits: whether the coordinator listens at all, whether it may write in the chat, and how many task runs a day the chat can start.
 - What the coordinator says in the chat is shown next to what it only tells you, and you can write in the chat yourself, as the bot.
 

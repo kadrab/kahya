@@ -504,6 +504,30 @@ export const newTelegramChat = (areaId, projectId) =>
     ({ id }) => go("#/messaging/" + id),
   );
 
+/** What each person who already wrote may do; its value holds only the ones the user changed. */
+function peopleField(people) {
+  const choices = TELEGRAM_LEVELS.map(([level, text]) => [level, text.split(":")[0]]);
+  const rows = people.map((person) => ({
+    person,
+    level: select(choices, person.level, { "aria-label": `What ${person.name} may do` }),
+  }));
+  const field = h(
+    "fieldset",
+    {},
+    h("legend", {}, "People who already wrote"),
+    h(
+      ".people.in-dialog",
+      {},
+      rows.map(({ person, level }) => h(".person", {}, h("span.grow", {}, person.name), level)),
+    ),
+  );
+  const changed = () => rows.filter(({ person, level }) => level.value !== person.level);
+  Object.defineProperty(field, "value", {
+    get: () => changed().map(({ person, level }) => ({ sender: person.sender_key, level: level.value })),
+  });
+  return field;
+}
+
 /** The limits of one chat: whether the coordinator listens and writes there, and how much it may start. */
 export function editTelegramChat(chat) {
   const check = (on) => {
@@ -541,10 +565,11 @@ export function editTelegramChat(chat) {
       ],
       [
         "default_level",
-        "Someone new is",
+        "Someone who writes for the first time is",
         select(TELEGRAM_LEVELS, chat.default_level),
-        "Applies from their first message. People who already wrote keep what you set for them.",
+        chat.people.length > 0 && "The people who already wrote are listed below.",
       ],
+      ...(chat.people.length ? [["people", "", peopleField(chat.people)]] : []),
       [
         "starts_per_day",
         "Task runs per day",
@@ -552,6 +577,9 @@ export function editTelegramChat(chat) {
         "How much work this chat can start in 24 hours, follow-ups and reviews included. 0 starts nothing.",
       ],
     ],
-    (values) => api("/telegram/" + chat.id, values, "PATCH"),
+    async ({ people = [], ...values }) => {
+      for (const person of people) await api(`/telegram/${chat.id}/people`, person);
+      await api("/telegram/" + chat.id, values, "PATCH");
+    },
   );
 }

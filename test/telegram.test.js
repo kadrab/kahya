@@ -90,6 +90,24 @@ test("an ignored sender is kept but not heard, and one who is only heard cannot 
   assert.equal(prompts.length, 1);
 });
 
+test("a new default is for newcomers; who already wrote is allowed by name", async (t) => {
+  const { kahya, telegramApi, id, prompts, idle } = await followedChat(t, { settings: { default_level: "listen" } });
+  const say = async (from, text) => {
+    const before = prompts.length;
+    telegramApi.push(written(from, text));
+    await eventually(() => idle() && prompts.length > before);
+    return prompts.at(-1);
+  };
+  await say(people.ayse, "hello");
+  kahya.telegramChannels.update(id, { default_level: "command" });
+  const refused = await say(people.ayse, "open a task");
+  assert.match(refused, /may_ask_for_work="no">\nopen a task/);
+  assert.match(refused, /"People who already wrote"/, "the note tells the owner where to allow it");
+  assert.match(await say(people.tests, "me too"), /may_ask_for_work="yes">\nme too/);
+  kahya.telegramChannels.setLevel(id, "user:7", "command");
+  assert.match(await say(people.ayse, "open a task now"), /may_ask_for_work="yes">\nopen a task now/);
+});
+
 test("the coordinator writes only in the chat it answers, as often as allowed, and not when replies are off", async (t) => {
   const refused = [];
   const { kahya, telegramApi, id, idle, refusal } = await followedChat(t, {

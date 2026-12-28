@@ -137,7 +137,7 @@ The **Messaging** tab in the panel shows the chats of the workspace you are talk
 ![A Telegram chat kept in Kahya, with who is heard](screenshots/telegram.jpg)
 
 - Every message is kept, also those of people you ignore.
-- Per person you decide: **Ignored** is kept and never shown to the coordinator, **Heard** is read and may be answered, **Can ask for work** may also have tasks started.
+- Per person you decide: **Ignored** is kept and never shown to the coordinator, **Heard** is read and may be answered, **Can ask for work** may also have tasks started. The choice for someone who writes for the first time does not change the people who already wrote; **Settings** lists them by name.
 - **Settings** hold the limits: whether the coordinator listens at all, whether it may write in the chat, and how many task runs a day the chat can start.
 - What a chat asks for becomes cards on the board of its workspace, and a decision you give on such a card goes back to that chat.
 

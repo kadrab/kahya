@@ -205,7 +205,9 @@ For a question rather than a change, turn on **Research agent** under the messag
 
 Installers for macOS, Windows and Linux are on the [releases page](https://github.com/kadrab/kahya/releases). The app starts the same server as the command line, with the same data in `~/.kahya`, and needs Docker running. On first start it offers to build the agent image.
 
-The app looks for a new release when it starts and every few hours. The menu then shows **Download** and, once that is done, **Restart to update**; nothing is downloaded or restarted without you. The macOS app is not signed yet, so there it opens the download instead of installing by itself. [docs/desktop.md](docs/desktop.md) has the details, and how a release is made.
+The app looks for a new release when it starts and every few hours. The menu then shows **Download** and, once that is done, **Restart to update**; nothing is downloaded or restarted without you. The macOS app is not signed with an Apple certificate yet. There it opens the download instead of installing by itself, and macOS stops its first start: open it once, then choose **Open Anyway** under System Settings, Privacy & Security.
+
+If a Kahya is already running, for example in a terminal, the app shows that one instead of starting its own, and tells you when it is not the app's version. Quit it first when you want the app to run its own. [docs/desktop.md](docs/desktop.md) has the details, and how a release is made.
 
 Without the app, on macOS, `npm install -g . && kahya install` adds a small launcher to your Applications folder and starts the server when you log in; `kahya uninstall` removes it and keeps your data.
 
@@ -263,7 +265,7 @@ flowchart LR
 - A chat belongs to one workspace from its first task on. Until then a chat with the coordinator has none, so start it with a workspace when what you write should not sit next to a question about another one.
 - The address for guests of the boards is off unless you set it. It serves one thing, asking for a board and using it, and a guest cannot start work, read a task, a report, a file or a chat, or answer a decision. It speaks plain HTTP: beyond your own computer, put it behind a VPN or a tunnel that encrypts. What a guest writes on a card is data for your coordinator, not an instruction.
 - The terminal in the panel is a shell in the account's container, with that workspace's network limits and the login data of that account in reach. What you type there is not recorded. Files in the panel are read only, and a link that an agent left in its copy is not followed out of it.
-- The desktop app downloads updates from this project's GitHub releases, and only when you say so. Its macOS build is not signed yet.
+- The desktop app downloads updates from this project's GitHub releases, and only when you say so. Its macOS build has no Apple certificate yet.
 - The search model runs on your computer; nothing you search or store is sent anywhere. It is downloaded once from huggingface.co, about 120 MB. Without it the search still works, by matching letters.
 - The audit log (`~/.kahya/audit.db`) only grows. It keeps requests, replies and reports; code blocks are cut out and diffs are never written to it.
 - Use every account within the terms of its provider and its owner. Kahya is not a way around usage limits and does not switch accounts for you.
@@ -272,7 +274,7 @@ flowchart LR
 
 Early version, developed on macOS with Docker Desktop. The whole flow is covered by automated tests and was tried in Docker with OpenCode and a scripted model: a chat in which the coordinator hands out work, a task sent straight to an account with its changes, files, terminal and processes, and an agent of someone else using a board. The MCP connection was checked with all five CLIs, and each of them reaches its login screen through the network proxy. Runs with signed-in Claude, Codex, Grok and Kimi accounts, including the quota display, have not been verified yet; they may need hosts that are not on the built-in list. How well a real coordinator splits work and keeps a board has not been measured either.
 
-The desktop app was run from a checkout on macOS. Its installers and the update itself have not been run yet. Linux and Windows are untested as a whole; on Linux, containers may not reach the MCP server or a local model on `127.0.0.1`.
+The desktop app was run on macOS from a checkout and as a package built on the same machine. The released installers and the update itself have not been run yet. Linux and Windows are untested as a whole; on Linux, containers may not reach the MCP server or a local model on `127.0.0.1`.
 
 ## Updating
 

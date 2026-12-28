@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'" />
+    <title>Kahya</title>
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 14px;
+        background: #1b1f2e;
+        color: #c9cfe4;
+        font:
+          15px/1.4 system-ui,
+          sans-serif;
+      }
+      i {
+        width: 22px;
+        height: 22px;
+        border: 2px solid #3a4160;
+        border-top-color: #9aa7ff;
+        border-radius: 50%;
+        animation: turn 0.9s linear infinite;
+      }
+      @keyframes turn {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        i {
+          animation: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <i></i>
+    <span>Starting Kahya…</span>
+  </body>
+</html>

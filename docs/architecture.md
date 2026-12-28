@@ -367,7 +367,7 @@ Users can define a simple CLI in the UI. For full support, add an adapter in `sr
 - A chat with the coordinator that has not started a task yet belongs to no workspace, so until then its memory could hold a question about any of them. From its first task on it is bound.
 - A task that is running cannot be written to; the user can stop it and write once it ended.
 - The address for guests of the boards is set when Kahya starts (`KAHYA_GUEST_ADDRESS`) and speaks plain HTTP. Anything beyond the own computer or a private network needs a tunnel or a VPN that encrypts.
-- The desktop app is not signed, so macOS does not let it install its own updates, and its installers and Windows and Linux as a whole were not run yet (see [desktop.md](desktop.md)).
+- The desktop app has no Apple certificate, so macOS does not let it install its own updates, and its installers and Windows and Linux as a whole were not run yet (see [desktop.md](desktop.md)).
 - Telegram messages that wait for the coordinator when the server stops are kept and shown, but not answered afterwards. Edited messages are not followed and files are not fetched; a photo is noted as `[photo]` with its caption.
 - In a group, Telegram decides what a bot sees: all messages only without privacy mode or as an administrator, and those of other bots only in some cases (bot-to-bot communication, since Bot API 10.0). A channel delivers every post.
 - A bot that is connected for the first time delivers what was written in the last 24 hours, as if it were new.

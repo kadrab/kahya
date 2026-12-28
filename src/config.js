@@ -5,6 +5,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** Reads settings from the environment; prepares folders and secrets. */
+const { version } = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+
 export function loadConfig(env = process.env) {
   const home = env.KAHYA_HOME || path.join(os.homedir(), ".kahya");
   const dirs = {
@@ -21,6 +23,7 @@ export function loadConfig(env = process.env) {
   return {
     home,
     dirs,
+    version,
     database: path.join(home, "kahya.db"),
     auditDatabase: path.join(home, "audit.db"),
     searchModel: env.KAHYA_SEARCH_MODEL ?? "Xenova/paraphrase-multilingual-MiniLM-L12-v2", // "off": match by letters only

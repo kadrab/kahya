@@ -16,11 +16,14 @@ const readCookie = (request) => new RegExp(`(?:^|; )${COOKIE}=([^;]+)`).exec(req
 /**
  * Access to the UI. Containers can reach the host, so listening on 127.0.0.1 is not enough; every
  * request needs the token. /mcp and /script check the token of a connection themselves.
+ *
+ * Every answer names the version, also a refused one: the desktop app reads it to tell a Kahya of
+ * its own version from an older one that was left running.
  */
-export function protectUi(app, { port, uiToken }) {
+export function protectUi(app, { port, uiToken, version }) {
   const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   app.addHook("onRequest", async (request, reply) => {
-    reply.headers(HEADERS);
+    reply.headers({ ...HEADERS, "X-Kahya-Version": version });
     const [pathname] = request.url.split("?");
     if (CONNECTION_ROUTES.has(pathname)) return;
     if (!hosts.has(request.headers.host)) return reply.code(403).send({ error: "invalid host" });

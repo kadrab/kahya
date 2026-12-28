@@ -164,7 +164,9 @@ On a narrow screen the menu becomes a drawer behind the button at the top, and t
 
 ## The desktop app
 
-Installers for macOS, Windows and Linux are on the [releases page](https://github.com/kadrab/kahya/releases). The app starts the same server as the command line, with the same data, and offers a new version in its menu: **Download**, then **Restart to update**. The macOS app is not signed yet, so there it opens the download instead of installing by itself. [desktop.md](desktop.md) has the details.
+Installers for macOS, Windows and Linux are on the [releases page](https://github.com/kadrab/kahya/releases). The app starts the same server as the command line, with the same data, and offers a new version in its menu: **Download**, then **Restart to update**. The macOS app is not signed with an Apple certificate yet. There it opens the download instead of installing by itself, and macOS stops its first start: open it once, then choose **Open Anyway** under System Settings, Privacy & Security.
+
+The app shows a Kahya that is already running instead of starting its own, and tells you when that one is not the app's version: quit it, for example with Ctrl+C in its terminal, and open the app again. If the app does not start, the server's output is in `~/.kahya/server.log`. [desktop.md](desktop.md) has the details.
 
 ## Good to know
 

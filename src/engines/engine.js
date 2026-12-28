@@ -24,6 +24,7 @@
  * @property {string} skillsDir          Skill directory relative to the home folder.
  * @property {(input: RunInput) => string[]} run
  * @property {(line: string) => EngineEvent[]} parse
+ * @property {string[]} [environment]    "NAME=value" pairs for its runs, for example to keep it from calls that the network refuses.
  * @property {string[]} [hosts]          Hosts needed for login and use; same format as the network allow list.
  * @property {string[]} [models]         Fixed models, when no command lists them.
  * @property {{ command: string[], parse: (out: string) => string[] }} [modelList]

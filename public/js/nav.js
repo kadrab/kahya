@@ -1,15 +1,15 @@
-import { $, h, api, app, icon, workspaces, accountsIn, wsOf, coordinator, COORD } from "./lib.js";
+import { $, h, api, app, icon, workspaces, accountsIn, wsOf, threadOf, coordinator, COORD } from "./lib.js";
 import { newWorkspace } from "./dialogs.js";
-import { notificationsOn, showWaiting, toggleNotifications } from "./notifications.js";
+import { showWaiting } from "./notifications.js";
 import { updateLine } from "./desktop.js";
-import { unfiledChats, workspaceTree } from "./tree.js";
+import { archiveLink, unfiledChats, workspaceTree } from "./tree.js";
 
 const LINKS = [
   { page: "chat", label: "New chat", icon: "chat" },
   { page: "agents", label: "Agents", icon: "grid" },
+  { page: "notifications", label: "Notifications", icon: "bell" },
   { page: "tasks", label: "Tasks", icon: "tasks" },
   { page: "board", label: "Board", icon: "lanes" },
-  { page: "telegram", label: "Telegram", icon: "plane" },
   { page: "skills", label: "Skills", icon: "book" },
   { page: "connections", label: "Connections", icon: "link" },
   { page: "appearance", label: "Appearance", icon: "drop" },
@@ -39,8 +39,8 @@ async function runSearch() {
 /** Where a found conversation is shown now: in its chat, or with its task. */
 function placeOf(hit) {
   if (hit.task_id) return `#/tasks/${hit.task_id}`;
-  if (hit.ref?.startsWith("thread:")) return `#/chat/${hit.ref.slice(7)}`;
-  if (hit.ref?.startsWith("telegram:")) return `#/telegram/${hit.ref.slice(9)}`;
+  if (hit.ref?.startsWith("thread:") && threadOf(hit.ref.slice(7))) return `#/chat/${hit.ref.slice(7)}`;
+  if (hit.ref?.startsWith("telegram:")) return `#/messaging/${hit.ref.slice(9)}`;
   return `#/history/${hit.chat_id}`;
 }
 
@@ -62,7 +62,7 @@ const results = () =>
 
 export function drawNav(route) {
   const searching = document.activeElement === search;
-  showWaiting(app.state.waiting);
+  showWaiting(app.state);
   const addArea = { "aria-label": "New workspace", title: "New workspace", onclick: newWorkspace };
   $("#nav").replaceChildren(
     h(
@@ -75,7 +75,6 @@ export function drawNav(route) {
       ".nav-group",
       {},
       LINKS.map((link) => pageLink(link, route)),
-      notificationButton(),
     ),
     h("label.nav-search", {}, icon("search"), search),
     found
@@ -86,6 +85,7 @@ export function drawNav(route) {
           h(".nav-title", {}, h("span.grow", {}, "Workspaces"), h("button.quiet.square", addArea, icon("plus"))),
           workspaces().map((area) => workspaceTree(area, route)),
           unfiledChats(route),
+          archiveLink(route),
         ),
     ...(coordinator() ? [h(".nav-group.coord", {}, coordinatorLine())] : []),
     ...updateLine(),
@@ -100,30 +100,16 @@ addEventListener("hashchange", () => document.body.classList.remove("nav-open"))
 const liveCount = () =>
   app.state.threads.flatMap((thread) => thread.runs).filter((run) => ["queued", "running"].includes(run.status)).length;
 
-function notificationButton() {
-  const on = notificationsOn();
-  const onclick = async () => {
-    await toggleNotifications();
-    app.render();
-  };
-  return h(
-    "button.nav-link",
-    { onclick, "aria-pressed": String(on) },
-    icon("bell"),
-    h("span.grow", {}, "Notify me"),
-    on && h("span.mute", {}, "on"),
-  );
-}
-
 function pageLink({ page, label, icon: name }, route) {
   const current = route.page === page && !(page === "chat" && route.id);
-  const waiting = app.state.waiting;
+  const { waiting, unread } = app.state;
   return h(
     "a.nav-link",
     { href: `#/${page}`, "aria-current": current && "page" },
     icon(name),
     h("span.grow", {}, label),
     page === "tasks" && waiting > 0 && h("span.count", { title: "Things that wait for you" }, waiting),
+    page === "notifications" && unread > 0 && h("span.count", { title: "New since you last looked" }, unread),
     page === "agents" && liveCount() > 0 && h("span.count.live", { title: "Tasks running or queued" }, liveCount()),
   );
 }

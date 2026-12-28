@@ -206,4 +206,34 @@ export const migrations = [
   CREATE TABLE themes(
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, source TEXT NOT NULL, created_at INTEGER NOT NULL);
   `,
+  // A chat can be moved while nothing it led to belongs to another workspace, and remembers which
+  // model answers and who works. A followed chat can belong to one project of its workspace.
+  `
+  ALTER TABLE threads ADD COLUMN model TEXT NOT NULL DEFAULT '';
+  ALTER TABLE threads ADD COLUMN work_account_id TEXT REFERENCES accounts(id);
+  ALTER TABLE threads ADD COLUMN work_model TEXT NOT NULL DEFAULT '';
+  ALTER TABLE tasks ADD COLUMN model TEXT NOT NULL DEFAULT '';
+  ALTER TABLE telegram_channels ADD COLUMN project_id INTEGER REFERENCES projects(id);
+
+  DROP TRIGGER chat_keeps_its_workspace;
+  CREATE TRIGGER chat_with_work_keeps_its_workspace BEFORE UPDATE OF workspace_id ON threads
+  WHEN NEW.workspace_id IS NOT OLD.workspace_id
+  BEGIN
+    SELECT RAISE(ABORT, 'FOREIGN KEY constraint failed: a chat stays in its workspace')
+    WHERE (OLD.workspace_id IS NOT NULL AND (NEW.workspace_id IS NULL OR OLD.channel_id IS NOT NULL))
+       OR EXISTS (SELECT 1 FROM tasks WHERE thread_id = OLD.id AND workspace_id <> NEW.workspace_id);
+  END;
+  CREATE TRIGGER channel_project_is_in_its_workspace BEFORE UPDATE OF project_id ON telegram_channels
+  WHEN NEW.project_id IS NOT NULL
+  BEGIN
+    SELECT RAISE(ABORT, 'FOREIGN KEY constraint failed: a followed chat works for a project of its workspace')
+    WHERE NOT EXISTS (SELECT 1 FROM projects WHERE id = NEW.project_id AND workspace_id = NEW.workspace_id);
+  END;
+  CREATE TRIGGER new_channel_project_is_in_its_workspace BEFORE INSERT ON telegram_channels
+  WHEN NEW.project_id IS NOT NULL
+  BEGIN
+    SELECT RAISE(ABORT, 'FOREIGN KEY constraint failed: a followed chat works for a project of its workspace')
+    WHERE NOT EXISTS (SELECT 1 FROM projects WHERE id = NEW.project_id AND workspace_id = NEW.workspace_id);
+  END;
+  `,
 ];

@@ -328,3 +328,14 @@ fieldset { margin: 18px 0 0; padding: 0; border: 0; min-width: 0; } legend { pad
 .theme header { display: flex; align-items: center; gap: 8px; } .theme h3 { overflow-wrap: anywhere; } .theme p { font-size: 13px; }
 .sketch { display: grid; grid-template-columns: 34% 1fr; height: 96px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-control); }
 .sketch > div { display: grid; gap: 7px; align-content: start; padding: 10px; } .sketch i { display: block; height: 8px; border-radius: 4px; } .sketch .sheet { height: 30px; border: 1px solid; border-radius: 5px; } .sketch .fill { width: 44%; height: 14px; }
+
+/* What can be done with a chat, where the user clicked. */
+.context-menu { position: fixed; right: auto; top: auto; z-index: 50; min-width: 180px; }
+/* The notifications: one line each, new ones marked. */
+.notices { padding: 4px; } .notice { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 8px; color: inherit; text-decoration: none; } .notice:hover { background: var(--sunk); }
+.notice .grow { min-width: 0; } .notice strong, .notice .mute { display: block; overflow-wrap: anywhere; } .notice .mute { font-size: 13px; } .notice.new { box-shadow: inset 3px 0 0 var(--accent, currentColor); }
+.notify-me { display: flex; gap: 10px; align-items: flex-start; max-width: 340px; } .notify-me input { flex: none; margin-top: 4px; width: 17px; height: 17px; accent-color: var(--accent); } .notify-me span { display: grid; gap: 2px; } .messaging-panel { display: flex; flex-direction: column; gap: 10px; } .messaging-panel .log { max-height: 60vh; overflow: auto; }
+/* The button of a chat row takes no room from its name until the row is pointed at or reached with the keyboard. */
+.nav-thread .nav-row > .nav-tool:last-child { display: none; } .nav-thread .nav-row:hover > .nav-tool:last-child, .nav-thread .nav-row:focus-within > .nav-tool:last-child { display: grid; }
+/* The choices wrap among themselves; the send button keeps its place at the end. */
+.picks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1; min-width: 0; } .composer-foot:has(.picks) { flex-wrap: nowrap; align-items: flex-end; } .picks .pick { min-width: 0; } .picks select { min-width: 0; max-width: 170px; text-overflow: ellipsis; }

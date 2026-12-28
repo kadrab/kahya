@@ -46,17 +46,23 @@ export class ChatService {
    * A message from the user. Without `thread` it opens a chat: with the coordinator when `who` says
    * so, otherwise with the account named there, or the workspace's default one.
    */
-  send({ thread, text, workspace, project, who = COORDINATOR, profile }) {
+  send({ thread, text, workspace, project, who = COORDINATOR, profile, model }) {
     const words = String(text ?? "").trim();
     if (!words) throw new UserError("The message is empty");
     if (thread) return this.#continue(this.#threads.get(thread), words);
     if (who === COORDINATOR) {
       const chat = this.#threads.create({ kind: COORDINATOR, title: nameFromPrompt(words), workspace, project });
-      this.#coordinator.ask(words, conversationOf(chat));
+      try {
+        if (model) this.#threads.choose(chat.id, { model });
+        this.#coordinator.ask(words, conversationOf(chat));
+      } catch (error) {
+        this.#threads.remove(chat.id); // nothing was said, so there is nothing to show
+        throw error;
+      }
       return { thread: chat.id };
     }
     if (!workspace) throw new UserError("Choose a workspace, or let the coordinator choose");
-    return this.#direct({ words, workspace, project, account: who === "default" ? undefined : who, profile });
+    return this.#direct({ words, workspace, project, account: who === "default" ? undefined : who, profile, model });
   }
 
   /** The chat as the page shows it: what was said, the tasks it led to, and whether a reply is being written. */
@@ -69,6 +75,32 @@ export class ChatService {
       runs: this.#threads.runs(thread.id),
       replying: this.#coordinator.currentConversation === conversation,
     };
+  }
+
+  /**
+   * Puts the chat under another workspace, project or folder. The coordinator's memory of it can
+   * hold what it saw in the workspace it leaves, so that memory does not come along.
+   */
+  move(id, target) {
+    const thread = this.#threads.get(id);
+    const conversation = conversationOf(thread);
+    if (thread.workspace_id !== target.workspace) this.#requireQuiet(conversation);
+    const { from, to } = this.#threads.move(id, target);
+    if (from && from !== to.id)
+      this.#coordinator.forget(conversation, `Moved to ${to.name}. The coordinator starts fresh here.`);
+  }
+
+  /** Deletes the chat, what was said in it and the coordinator's memory of it. */
+  remove(id) {
+    const conversation = conversationOf(this.#threads.get(id));
+    this.#requireQuiet(conversation);
+    this.#threads.remove(id);
+    this.#coordinator.forget(conversation);
+  }
+
+  #requireQuiet(conversation) {
+    if (this.#coordinator.currentConversation === conversation)
+      throw new UserError("The coordinator is replying in this chat. Wait or stop it first.", 409);
   }
 
   async stop(id) {
@@ -88,17 +120,17 @@ export class ChatService {
   }
 
   /** The chat exists before its task, so the task is listed under it from the start. */
-  #direct({ words, workspace, project, account, profile }) {
+  #direct({ words, workspace, project, account, profile, model }) {
     const chat = this.#threads.create({ kind: "direct", title: nameFromPrompt(words), workspace, project });
     try {
       const task = this.#taskService.dispatch(
-        { workspace, project: project || undefined, account, profile, prompt: words },
+        { workspace, project: project || undefined, account, profile, model, prompt: words },
         { ...userCaller, threadId: chat.id },
       );
       this.#threads.setOrigin(chat.id, task.id);
       return { thread: chat.id, task: task.id };
     } catch (error) {
-      this.#threads.archive(chat.id); // nothing was started, so there is nothing to show
+      this.#threads.remove(chat.id); // nothing was started, so there is nothing to show
       throw error;
     }
   }

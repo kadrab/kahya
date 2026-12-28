@@ -17,6 +17,7 @@ export class AccountService {
   #network;
   #coordinatorEndpoint;
   #prepared = new Set();
+  #modelLists = new Map(); // what a CLI listed last; asking again starts its container
 
   constructor({ registry, engines, runtime, network, bus, coordinatorEndpoint }) {
     this.#registry = registry;
@@ -24,8 +25,12 @@ export class AccountService {
     this.#runtime = runtime;
     this.#network = network;
     this.#coordinatorEndpoint = coordinatorEndpoint;
-    bus.on("account-updated", (id) => this.#prepared.delete(id));
-    bus.on("account-removed", ({ id }) => this.#prepared.delete(id));
+    const forget = (id) => {
+      this.#prepared.delete(id);
+      this.#modelLists.delete(id);
+    };
+    bus.on("account-updated", forget);
+    bus.on("account-removed", ({ id }) => forget(id));
   }
 
   /** Starts the container, installs the CLI if needed and writes its config files. */
@@ -67,7 +72,14 @@ export class AccountService {
     if (!engine.modelList) return engine.models || [];
     await this.prepare(account);
     const { out } = await this.#runtime.run(account, engine.modelList.command, { timeoutMs: 40_000 });
-    return engine.modelList.parse(out);
+    const models = engine.modelList.parse(out);
+    if (models.length) this.#modelLists.set(id, models);
+    return models;
+  }
+
+  /** The models that are known without asking the CLI; may be empty. */
+  knownModels(account) {
+    return this.#modelLists.get(account.id) || this.#engines.get(account.engine).models || [];
   }
 
   /** `mode` "shell" is a plain shell; `cwd` is a folder inside the container. */

@@ -26,8 +26,8 @@ const CHOICES = [
   ["command", "Can ask for work"],
 ];
 
-/** The Telegram chats Kahya follows: everything written there, and who the coordinator listens to. */
-export async function telegramPage(id) {
+/** The chats in messaging tools that Kahya follows: everything written there, and who is listened to. Telegram is the one it knows. */
+export async function messagingPage(id) {
   const [chats, open] = await Promise.all([
     api("/telegram"),
     id ? api("/telegram/" + id).catch((error) => ({ error: error.message })) : null,
@@ -41,8 +41,8 @@ export async function telegramPage(id) {
       h(
         "header.list-head",
         {},
-        h("h1", {}, "Telegram"),
-        h("button.main", { onclick: newTelegramChat }, "Connect a chat"),
+        h("h1", {}, "Messaging"),
+        h("button.main", { onclick: () => newTelegramChat() }, "Connect a chat"),
       ),
       chats.length ? chats.map((chat) => entry(chat, id)) : h("p.mute.pad", {}, EMPTY),
     ),
@@ -55,7 +55,7 @@ export async function telegramPage(id) {
 
 const EMPTY = "No chat is connected yet.";
 const SETUP =
-  "Create a bot with @BotFather, add it to your channel or group, then connect the chat here with the bot's token.";
+  "For Telegram, create a bot with @BotFather, add it to your channel or group, then connect the chat with the bot's token.";
 
 const entry = (chat, current) =>
   h(
@@ -63,12 +63,66 @@ const entry = (chat, current) =>
     {
       color: wsOf(chat.workspace_id).color,
       "aria-current": chat.id === current && "true",
-      onclick: () => go("#/telegram/" + chat.id),
+      onclick: () => go("#/messaging/" + chat.id),
     },
     h("strong", {}, chat.name),
-    h("span.mute", {}, [chat.chat_title, wsOf(chat.workspace_id).name].filter(Boolean).join(", ")),
+    h("span.mute", {}, ["Telegram", worksFor(chat)].join(", ")),
     connection(chat),
   );
+
+/** The workspace a chat can start work in, and the project when it is limited to one. */
+const worksFor = ({ workspace_id: area, project_id: id }) =>
+  [wsOf(area).name, id && (projectOf(id)?.name ?? "a removed project")].filter(Boolean).join(" / ");
+const projectOf = (id) => app.state.projects.find((project) => project.id === id);
+
+const shownIn = {}; // per chat with the coordinator: the followed chat its panel shows
+
+/** Beside a chat: what is written in the messaging tools connected to its project, or to its whole workspace. */
+export async function messagingPanel(view) {
+  if (!view.workspace_id)
+    return h("p.mute", {}, "Move this chat to a workspace first. The messaging tools of its project then show here.");
+  const near = (chat) =>
+    chat.workspace_id === view.workspace_id &&
+    (!chat.project_id || !view.project_id || chat.project_id === view.project_id);
+  const chats = (await api("/telegram")).filter(near);
+  const connect = () => newTelegramChat(view.workspace_id, view.project_id);
+  const chosen = chats.find((chat) => chat.id === shownIn[view.id]) || chats[0];
+  const open = chosen && (await api("/telegram/" + chosen.id));
+  const choose = (event) => {
+    shownIn[view.id] = event.target.value;
+    event.target.blur();
+    app.render();
+  };
+  return h(
+    ".messaging-panel",
+    {},
+    h(
+      ".actions",
+      {},
+      chats.length > 1 &&
+        select(
+          chats.map((chat) => [chat.id, chat.name]),
+          chosen.id,
+          { "aria-label": "Chat", "data-hold": true, onchange: choose },
+        ),
+      chats.length === 1 && h("strong", {}, chosen.name),
+      h("span.grow"),
+      open && h("a.link", { href: "#/messaging/" + open.id }, "Who is heard, settings"),
+      h("button", { onclick: connect }, "Connect a chat"),
+    ),
+    open
+      ? [
+          h("p.mute", {}, `Works for ${worksFor(open)}. `, connection(open)),
+          h(
+            ".log",
+            { "data-bottom": true },
+            open.messages.length ? thread(open) : h("p.mute", {}, "Nothing was written yet."),
+          ),
+          composer(open),
+        ]
+      : h("p.mute", {}, `No messaging tool is connected to ${worksFor(view)} yet. ${SETUP}`),
+  );
+}
 
 function connection({ connection: state, listening }) {
   if (!state) return h("span.status.idle", {}, "Connecting");
@@ -103,7 +157,7 @@ function detail(chat) {
         "dl.facts",
         {},
         fact("State", connection(chat)),
-        fact("Works for", h("span.area", {}, h("i.swatch"), area.name)),
+        fact("Works for", h("span.area", {}, h("i.swatch"), worksFor(chat))),
         fact("Chat", [chat.chat_title, chat.chat_type].filter(Boolean).join(", ")),
         fact("Bot", chat.bot_name ? "@" + chat.bot_name : chat.bot_id),
         fact("Limits", limits(chat)),
@@ -320,5 +374,5 @@ async function disconnect(chat) {
     return;
   await api(`/telegram/${chat.id}`, undefined, "DELETE");
   toast(`${chat.name} is disconnected.`);
-  go("#/telegram");
+  go("#/messaging");
 }

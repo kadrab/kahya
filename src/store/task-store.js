@@ -53,6 +53,13 @@ export class TaskStore {
     );
   }
 
+  /** What ended by itself since then; a task the user stopped is no news. */
+  endedSince(at) {
+    return this.#db.get("SELECT count(*) n FROM tasks WHERE status IN ('done','failed','limit') AND updated_at>?", at)
+      .n;
+  }
+
+  /** `model` is chosen for this task alone; without one its account decides. */
   create({
     workspaceId,
     account,
@@ -67,12 +74,13 @@ export class TaskStore {
     requestId,
     threadId = null,
     profile = "",
+    model = "",
   }) {
     return this.#db.transaction(() => {
       const now = Date.now();
       const { lastInsertRowid } = this.#db.run(
-        `INSERT INTO tasks(workspace_id,account_id,project_id,title,reason,source,client_id,skills,reviews_task_id,profile,thread_id,status,created_at,updated_at)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,'queued',?,?)`,
+        `INSERT INTO tasks(workspace_id,account_id,project_id,title,reason,source,client_id,skills,reviews_task_id,profile,thread_id,model,status,created_at,updated_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'queued',?,?)`,
         ...[
           workspaceId,
           account.id,
@@ -85,21 +93,22 @@ export class TaskStore {
           reviews ?? null,
           profile,
           threadId,
+          model,
           now,
           now,
         ],
       );
       const id = Number(lastInsertRowid);
-      this.#addTurn(id, account, { prompt, requestId }, now);
+      this.#addTurn(id, account, { prompt, requestId, model }, now);
       return id;
     });
   }
 
   /** Applied changes no longer count as pending. */
-  requeue(id, { account, prompt, source, clientId, requestId }) {
+  requeue(id, { account, prompt, source, clientId, requestId, model = "" }) {
     this.#db.transaction(() => {
       const now = Date.now();
-      this.#addTurn(id, account, { prompt, requestId }, now);
+      this.#addTurn(id, account, { prompt, requestId, model }, now);
       this.#db.run(
         `UPDATE tasks SET status='queued', source=?, client_id=?, changed=iif(applied_at IS NULL, changed, 0),
            applied_at=NULL, closed_at=NULL, updated_at=? WHERE id=?`,
@@ -125,6 +134,11 @@ export class TaskStore {
 
   rename(id, title) {
     this.#db.run("UPDATE tasks SET title=? WHERE id=?", title, id);
+  }
+
+  /** Empty: the model of its account. */
+  setModel(id, model) {
+    this.#db.run("UPDATE tasks SET model=? WHERE id=?", model, id);
   }
 
   setSession(id, session) {
@@ -246,10 +260,10 @@ export class TaskStore {
     );
   }
 
-  #addTurn(taskId, account, { prompt, requestId = null }, now) {
+  #addTurn(taskId, account, { prompt, requestId = null, model }, now) {
     this.#db.run(
       "INSERT INTO turns(task_id,account_id,model,prompt,request_id,status,created_at) VALUES(?,?,?,?,?,'queued',?)",
-      ...[taskId, account.id, account.model, prompt, requestId, now],
+      ...[taskId, account.id, model || account.model, prompt, requestId, now],
     );
   }
 }

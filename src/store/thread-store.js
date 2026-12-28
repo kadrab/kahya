@@ -1,6 +1,15 @@
 const RUN_FIELDS =
   "t.id, t.thread_id, t.title, t.account_id, t.project_id, t.profile, t.status, t.changed, t.verdict, t.applied_at, t.closed_at, t.reviews_task_id, t.created_at, t.updated_at";
-const FIELDS = ["title", "project_id", "folder_id", "pinned_at", "origin_task_id"];
+const FIELDS = [
+  "title",
+  "project_id",
+  "folder_id",
+  "pinned_at",
+  "origin_task_id",
+  "model",
+  "work_account_id",
+  "work_model",
+];
 
 /** SQL of the chats: one row per conversation, and the tasks each of them led to. */
 export class ThreadStore {
@@ -13,6 +22,13 @@ export class ThreadStore {
   /** The chats that were not archived, the one used last first. */
   list() {
     return this.#db.all("SELECT * FROM threads WHERE archived_at IS NULL ORDER BY updated_at DESC, id DESC");
+  }
+
+  /** The archived ones, without the followed chats that were disconnected: those cannot come back. */
+  archived() {
+    return this.#db.all(
+      "SELECT * FROM threads WHERE archived_at IS NOT NULL AND kind<>'telegram' ORDER BY archived_at DESC, id DESC",
+    );
   }
 
   /** Also finds an archived one. */
@@ -59,6 +75,47 @@ export class ThreadStore {
 
   archive(id) {
     this.#db.run("UPDATE threads SET archived_at=? WHERE id=?", Date.now(), id);
+  }
+
+  restore(id) {
+    this.#db.run("UPDATE threads SET archived_at=NULL WHERE id=?", id);
+  }
+
+  /** Whether a task, card or job that came out of the chat belongs to a workspace other than this one. */
+  worksElsewhere(id, workspaceId) {
+    return ["tasks", "board_cards", "owner_jobs"].some((table) =>
+      this.#db.get(`SELECT 1 FROM ${table} WHERE thread_id=? AND workspace_id<>? LIMIT 1`, id, workspaceId),
+    );
+  }
+
+  /** Puts the chat somewhere else. Who works is chosen among the accounts of a workspace, so it does not come along. */
+  move(id, { workspaceId, projectId, folderId }) {
+    this.#db.run(
+      `UPDATE threads SET project_id=?2, folder_id=?3,
+         work_account_id=iif(workspace_id IS ?1, work_account_id, NULL), work_model=iif(workspace_id IS ?1, work_model, ''),
+         workspace_id=?1 WHERE id=?4`,
+      { 1: workspaceId, 2: projectId, 3: folderId, 4: id },
+    );
+  }
+
+  /** Deletes the chat and what was said in it. Its tasks, cards and jobs stay without a chat. */
+  remove(id, conversation) {
+    this.#db.transaction(() => {
+      this.#db.run(
+        "UPDATE turns SET request_id=NULL WHERE request_id IN (SELECT id FROM chat WHERE conversation=?)",
+        conversation,
+      );
+      this.#db.run("DELETE FROM chat WHERE conversation=?", conversation);
+      for (const table of ["tasks", "board_cards", "owner_jobs"])
+        this.#db.run(`UPDATE ${table} SET thread_id=NULL WHERE thread_id=?`, id);
+      this.#db.run("DELETE FROM threads WHERE id=?", id);
+    });
+  }
+
+  /** The chosen models belong to an account that is gone. */
+  forgetAccount(accountId, wasCoordinator) {
+    this.#db.run("UPDATE threads SET work_account_id=NULL, work_model='' WHERE work_account_id=?", accountId);
+    if (wasCoordinator) this.#db.run("UPDATE threads SET model='' WHERE model<>''");
   }
 
   // --- the tasks of a chat

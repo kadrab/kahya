@@ -9,7 +9,8 @@ const textOf = ({ content }) =>
   typeof content === "string" ? content : (content || []).map((part) => part.text || "").join("");
 
 /** Coordinator: reads the workspaces, dispatches to Workspace 1, passes on the report; asks when unclear. */
-function coordinatorStep({ user, results, tool }) {
+function coordinatorStep({ user: message, results, tool }) {
+  const user = message.split("[USER]\n").at(-1); // before it are the rules and workspaces that Kahya sends along
   if (user.includes("[SYSTEM]")) return { text: "The report is in: the task is completed." };
   if (/^fix the api\W*$/i.test(user.trim())) return { text: "Is this for Workspace 1 or Workspace 2?" };
   if (results.length === 0) return { call: [tool("list_workspaces"), {}] };

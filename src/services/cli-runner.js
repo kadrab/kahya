@@ -29,6 +29,7 @@ export class CliRunner {
     const result = await this.#runtime.run(account, argv, {
       cwd,
       pidKey,
+      env: engine.environment,
       timeoutMs: minutes * 60_000,
       onLine: (line) => engine.parse(line).forEach((event) => collector.add(event)),
       onErrorLine: (line) => {

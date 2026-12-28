@@ -58,8 +58,9 @@ export class TelegramChannels {
   }
 
   /** Checks the token and the chat with Telegram before anything is stored. */
-  async add({ name, token, chat, workspace_id: workspaceId, ...settings }) {
+  async add({ name, token, chat, workspace_id: workspaceId, project_id: projectId, ...settings }) {
     const workspace = this.#registry.requireWorkspace(workspaceId);
+    const project = this.#projectIn(workspace.id, projectId);
     const secret = String(token ?? "").trim();
     if (!TOKEN_SHAPE.test(secret)) throw new UserError("Enter the bot token from BotFather. It looks like 123456:ABC…");
     const wanted = chatReference(chat);
@@ -78,7 +79,7 @@ export class TelegramChannels {
         ...settings,
         name: name?.trim() || title,
       }),
-      ...{ workspace_id: workspace.id, bot_id: String(bot.id), bot_name: bot.username || "" },
+      ...{ workspace_id: workspace.id, project_id: project, bot_id: String(bot.id), bot_name: bot.username || "" },
       ...{ chat_id: String(found.id), chat_title: title, chat_type: found.type || "" },
     };
     const id = this.#freeId(slugify(channel.name) || "chat");
@@ -90,7 +91,10 @@ export class TelegramChannels {
 
   /** The workspace stays: the conversation remembers its reports, which must not reach another one. */
   update(id, changes) {
-    this.#store.updateChannel(id, checked({ ...this.get(id), ...changes }));
+    const channel = this.get(id);
+    const project =
+      changes.project_id === undefined ? channel.project_id : this.#projectIn(channel.workspace_id, changes.project_id);
+    this.#store.updateChannel(id, { ...checked({ ...channel, ...changes }), project_id: project });
     this.#changed();
   }
 
@@ -151,10 +155,16 @@ export class TelegramChannels {
     const channel = conversationId.startsWith(PREFIX) && this.#store.channel(conversationId.slice(PREFIX.length));
     if (!channel) return null;
     const workspace = this.#registry.workspace(channel.workspace_id);
+    // Also when the project was removed since: then nothing can start, rather than work elsewhere.
+    const project = channel.project_id ? this.#registry.project(channel.project_id) : null;
     return {
       workspace: workspace.id,
       channelId: channel.id,
-      brief: channelBrief({ name: channel.name, workspace: workspace.name, canReply: !!channel.can_reply }),
+      project: project && { id: project.id, only: true },
+      brief: channelBrief({
+        ...{ name: channel.name, workspace: workspace.name, project: project?.name },
+        canReply: !!channel.can_reply,
+      }),
       onReport: CHANNEL_REPORT_HINT,
       budget: ({ asked }) => (asked ? this.#budget(channel) : NOT_ASKED),
     };
@@ -167,6 +177,15 @@ export class TelegramChannels {
       left: channel.starts_per_day - used,
       reason: `This chat has used its ${channel.starts_per_day} task runs of the last 24 hours. Start nothing more and say so in the chat.`,
     };
+  }
+
+  /** A chat works for a whole workspace or for one project of it. */
+  #projectIn(workspaceId, projectId) {
+    if (projectId == null || projectId === "") return null;
+    const project = this.#registry.projects(workspaceId).find((item) => item.id === Number(projectId));
+    if (!project)
+      throw new UserError("That project belongs to another workspace, so this chat cannot work for it", 403);
+    return project.id;
   }
 
   async #ask(call) {

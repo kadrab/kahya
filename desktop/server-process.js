@@ -2,8 +2,8 @@
 // and waits for it. Nothing of Electron is used here, so this part runs in the tests as well.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import { runningKahya } from "../src/running.js";
 
-const PROBE_TIMEOUT_MS = 1500;
 const LOG_LIMIT_BYTES = 2_000_000;
 const TAIL_LINES = 15;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -15,16 +15,6 @@ export class StartError extends Error {
     this.detail = detail;
   }
 }
-
-/**
- * What answers on the port: null when nothing does, otherwise the version it reports. A Kahya from
- * before it reported one, and any other program, count as version "".
- */
-export const probe = (port) =>
-  fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) }).then(
-    (response) => ({ version: response.headers.get("x-kahya-version") || "" }),
-    () => null,
-  );
 
 /** The server's output goes to a file, because an app opened from the Dock has no terminal to show it. */
 function openLog(file) {
@@ -40,7 +30,7 @@ function openLog(file) {
  *   echo?: (chunk: Buffer) => void, timeoutMs?: number }} options  `echo` also gets the server's output.
  */
 export async function ensureServer({ port, command, args, env, logFile, echo, timeoutMs = 40_000 }) {
-  const running = await probe(port);
+  const running = await runningKahya(port);
   if (running) return { server: null, version: running.version };
 
   const log = openLog(logFile);
@@ -60,9 +50,43 @@ export async function ensureServer({ port, command, args, env, logFile, echo, ti
 
   for (const started = Date.now(); Date.now() - started < timeoutMs; await wait(200)) {
     if (ended) throw new StartError(`The Kahya server did not start. ${ended}`, tail.join("\n"));
-    const answer = await probe(port);
+    const answer = await runningKahya(port);
     if (answer) return { server, version: answer.version };
   }
   server.kill("SIGKILL");
   throw new StartError("The Kahya server did not answer in time.", tail.join("\n"));
+}
+
+/**
+ * Calls `onGone` once when the Kahya on the port stops answering, whoever started it. Several
+ * misses in a row are needed, because a computer that wakes up or is busy answers late.
+ * @returns {() => void} Ends the watch.
+ */
+export function watchServer({ port, everyMs = 3000, misses = 3, onGone }) {
+  let missed = 0;
+  let ended = false;
+  const look = async () => {
+    const answer = await runningKahya(port);
+    if (ended) return;
+    missed = answer ? 0 : missed + 1;
+    if (missed < misses) return void (timer = setTimeout(look, everyMs));
+    ended = true;
+    onGone();
+  };
+  let timer = setTimeout(look, everyMs);
+  return () => {
+    ended = true;
+    clearTimeout(timer);
+  };
+}
+
+/** Whether something may be started again: at most `limit` times within `withinMs`, so a fault that stays does not loop. */
+export function restartLimit({ limit = 3, withinMs = 60_000, now = Date.now } = {}) {
+  let times = [];
+  return () => {
+    times = times.filter((at) => now() - at < withinMs);
+    if (times.length >= limit) return false;
+    times.push(now());
+    return true;
+  };
 }

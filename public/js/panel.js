@@ -3,12 +3,14 @@ import { layoutOption, setLayoutOption } from "./panes.js";
 import { loadRun, runChanges, runChat } from "./run.js";
 import { shell } from "./shell.js";
 import { decisionCard, jobCard } from "./tasks.js";
+import { messagingPanel } from "./telegram.js";
 
 const KEY = "kahya-panels";
 const KEPT = 60; // chats whose open tabs are remembered
 const KINDS = {
   background: { label: "Background tasks", icon: "layers" },
   foryou: { label: "For you", icon: "bell" },
+  messaging: { label: "Messaging", icon: "plane" },
   changes: { label: "Changes", icon: "changes", ofRun: true },
   files: { label: "Files", icon: "folder", ofRun: true },
   terminal: { label: "Terminal", icon: "terminal", ofRun: true },
@@ -151,6 +153,7 @@ async function body(view, state) {
   };
   if (kind === "background") return background(view, open);
   if (kind === "foryou") return forYou(view, open);
+  if (kind === "messaging") return messagingPanel(view);
   if (kind === "terminal") return terminal(view, id);
   if (kind === "files") return files(id);
   const data = await loadRun(id).catch((error) => ({ error: error.message }));
@@ -205,6 +208,7 @@ function launcher(view, state) {
     choice("terminal"),
     choice("background", live ? `${live} running` : ""),
     choice("foryou"),
+    choice("messaging"),
     !run && h("p.mute", {}, "Files, a terminal and changes open here once this chat has started a task."),
   );
 }

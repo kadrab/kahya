@@ -42,6 +42,8 @@ export const claude = {
   skillsDir: ".claude/skills",
   models: ["fable", "opus", "sonnet", "haiku"],
   hosts: ["api.anthropic.com", "claude.ai", "claude.com", "platform.claude.com"],
+  // Without this every run first waits more than a second for telemetry that the workspace's network refuses.
+  environment: ["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"],
   run,
   parse: parseClaudeStream,
   auth: { command: ["claude", "auth", "status"], parse: parseAuth },

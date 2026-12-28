@@ -17,6 +17,7 @@ import {
   face,
   pausedUntil,
 } from "./lib.js";
+import { modelPicker } from "./models.js";
 
 /** One task with its diff, as the page needs it. A missing copy is not an error: the task can still be read. */
 export const loadRun = async (id) => {
@@ -47,7 +48,7 @@ function nextStep(task, account, live) {
   if (live)
     return h("p.mute", {}, `You can write to ${account.name} when this run has finished. Until then you can stop it.`);
   const frozen = readOnlyReason(task);
-  return frozen ? h("p.mute", {}, frozen) : followUp(task.id, account);
+  return frozen ? h("p.mute", {}, frozen) : followUp(task, account);
 }
 
 /** Applying, undoing and reviewing, without the diff itself. */
@@ -167,7 +168,11 @@ function reviewButton(task) {
   });
 }
 
-function followUp(id, account) {
+function followUp({ id, model }, account) {
+  const setModel = async (name) => {
+    await api("/tasks/" + id, { model: name }, "PATCH");
+    await app.render();
+  };
   const key = "task-" + id;
   const placeholder = `Continue with ${account.name} in the same context`;
   const area = draftArea(key, { rows: 2, placeholder, "aria-label": "Follow-up message" });
@@ -175,7 +180,10 @@ function followUp(id, account) {
     await api(`/tasks/${id}/continue`, { prompt: area.value });
     app.drafts[key] = area.value = "";
   });
-  return h(".follow", {}, area, h("button", { onclick: send }, "Continue"));
+  return [
+    h(".follow", {}, area, h("button", { onclick: send }, "Continue")),
+    h(".composer-foot", {}, modelPicker(account, model, setModel, "Continues with")),
+  ];
 }
 
 /** What an agent with a profile, such as research, hands over is its reply; the report block only sums it up. */

@@ -6,7 +6,7 @@ const KINDS = {
   task: { icon: "tasks", href: (pin) => `#/tasks/${pin.ref}` },
   card: { icon: "lanes", href: (pin) => `#/board/${pin.workspace_id}/${pin.ref}` },
   chat: { icon: "clock", href: (pin) => `#/history/${pin.ref}` },
-  telegram: { icon: "plane", href: (pin) => `#/telegram/${pin.ref}` },
+  telegram: { icon: "plane", href: (pin) => `#/messaging/${pin.ref}` },
 };
 
 export const pinOf = (kind, ref) => app.state.pins.pins.find((pin) => pin.kind === kind && pin.ref === String(ref));

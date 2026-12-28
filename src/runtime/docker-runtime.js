@@ -140,13 +140,14 @@ export class DockerRuntime {
 
   /** Non-interactive command. `onLine` and `onErrorLine` receive lines as they arrive. */
   async run(account, argv, options = {}) {
-    const { cwd = "/work", onLine, onErrorLine, pidKey, timeoutMs = 30_000 } = options;
+    const { cwd = "/work", env = [], onLine, onErrorLine, pidKey, timeoutMs = 30_000 } = options;
     const container = await this.ensure(account);
     const exec = await container.exec({
       Cmd: pidKey ? ["setsid", "-w", "bash", "-c", WITH_PID, pidKey, ...argv] : argv,
       AttachStdout: true,
       AttachStderr: true,
       WorkingDir: cwd,
+      Env: env,
     });
     const stream = await exec.start({ hijack: true, stdin: false });
     const stdout = new LineCollector(onLine);

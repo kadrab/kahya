@@ -114,6 +114,10 @@ function taskRoutes(app, { tasks, taskService, runner, fleet }) {
   app.get("/api/tasks/:id/diff", async ({ params }) => diffView(await taskService.diff(params.id)));
   app.get("/api/tasks/:id/files", async ({ params, query }) => taskService.files(params.id, query.path || ""));
   app.get("/api/tasks/:id/file", async ({ params, query }) => taskService.file(params.id, query.path || ""));
+  app.patch(
+    "/api/tasks/:id",
+    done(({ params, body }) => taskService.setModel(params.id, body.model)),
+  );
   app.post("/api/tasks/:id/continue", async ({ params, body }) => taskService.continue(params.id, body.prompt));
   app.post(
     "/api/tasks/:id/cancel",
@@ -134,6 +138,7 @@ function taskRoutes(app, { tasks, taskService, runner, fleet }) {
 /** The user's chats: with the coordinator, or with one account directly. */
 function chatRoutes(app, { chats, threads, accounts }) {
   app.post("/api/chats", async ({ body }) => chats.send(body));
+  app.get("/api/chats", async () => threads.archived());
   app.get("/api/chats/:id", async ({ params }) => chats.view(params.id));
   app.post("/api/chats/:id", async ({ params, body }) => chats.send({ ...body, thread: params.id }));
   app.patch(
@@ -142,7 +147,23 @@ function chatRoutes(app, { chats, threads, accounts }) {
   );
   app.delete(
     "/api/chats/:id",
+    done(({ params }) => chats.remove(params.id)),
+  );
+  app.post(
+    "/api/chats/:id/archive",
     done(({ params }) => threads.archive(params.id)),
+  );
+  app.post(
+    "/api/chats/:id/restore",
+    done(({ params }) => threads.restore(params.id)),
+  );
+  app.post(
+    "/api/chats/:id/move",
+    done(({ params, body }) => chats.move(params.id, body)),
+  );
+  app.put(
+    "/api/chats/:id/model",
+    done(({ params, body }) => threads.choose(params.id, body)),
   );
   app.post(
     "/api/chats/:id/stop",
@@ -251,12 +272,17 @@ function pinRoutes(app, { pins }) {
 }
 
 /** What waits for the owner, and the owner's answers. */
-function inboxRoutes(app, { inbox, ownerJobs, guests, agentImage }) {
+function inboxRoutes(app, { inbox, ownerJobs, guests, agentImage, notifications }) {
   app.post(
     "/api/image/build",
     done(() => agentImage.build()),
   );
   app.get("/api/inbox", async () => inbox.list());
+  app.get("/api/notifications", async () => notifications.list());
+  app.post(
+    "/api/notifications/seen",
+    done(({ body }) => notifications.markSeen(body.at)),
+  );
   app.post(
     "/api/jobs/:id",
     done(({ params, body }) => ownerJobs.settle(params.id, body)),
@@ -294,7 +320,7 @@ const NAV_CHATS = 8;
 
 async function describeState(services) {
   const { registry, engines, skills, tasks, runner, runtime, coordinator, clients, audit, board, pins } = services;
-  const { threads, inbox, config, agentImage, themes } = services;
+  const { threads, inbox, config, agentImage, themes, notifications } = services;
   const accounts = registry.accounts().map(async (account) => ({
     ...account,
     auth: parseOrNull(account.auth),
@@ -302,6 +328,7 @@ async function describeState(services) {
     usage: tasks.accountUsage(account.id),
     busy: runner.isBusy(account.id),
     container: await runtime.state(account),
+    models: services.accounts.knownModels(account),
   }));
   return {
     workspaces: registry.allWorkspaces(),
@@ -319,7 +346,9 @@ async function describeState(services) {
     decisions: board.waiting(),
     pins: pins.list(),
     threads: threads.list(),
+    archivedChats: threads.archived().length,
     waiting: inbox.count(),
+    unread: notifications.unread(),
     theme: themes.chosen(),
     guestAddress: config.guestAddress,
     image: await agentImage.status(),

@@ -18,8 +18,9 @@ Kahya also runs as a desktop app on macOS, Windows and Linux. The app is a windo
 - **The window comes first.** It says that Kahya is starting until the server answers, so a slow start is not an icon with nothing behind it. A start that fails shows the server's last lines.
 - **A Kahya the app did not start** may be older than the app, for example one left running in a terminal, and then the page asks for things that server does not have. Every answer of the server names its version (`X-Kahya-Version`). When it differs from the app's, the app says so and offers to quit or to go on; it never stops a process it did not start. From a checkout the version only changes with a release, so after `git pull` stop the running server yourself.
 - **The server's output** is written to `server.log` in the Kahya home (`~/.kahya`), because an app opened from the Dock has no terminal. From a checkout it also goes to the terminal.
-- **The same data.** The app reads the same environment variables and uses `~/.kahya` like the command line, so both show the same workspaces.
-- **Quitting** asks the server to stop, which ends running tasks properly, and waits for it.
+- **The same data.** The app reads the same environment variables and uses `~/.kahya` like the command line, so both show the same workspaces and use the same containers. There is one Kahya per computer: `npm start` next to a running one prints its address and ends, and the app opens its window on it. If that server goes away while the window is open, the app starts one itself.
+- **Quitting** asks the server to stop, which ends running tasks properly, and waits for it. This is the server the app started; a browser that used it loses it too. Start Kahya with `npm start` or `kahya install` first if it should outlive the window.
+- **A page that crashes** is loaded again, at most three times a minute, and the reason is written to `server.log`.
 - **The agent image** cannot be built with `make` from an app, so the page offers to build it when it is missing (`AgentImage`, `POST /api/image/build`).
 - **Only Kahya's page** is shown in the window. Any other link opens in the browser.
 

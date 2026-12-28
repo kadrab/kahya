@@ -1,6 +1,6 @@
 import { UserError } from "../errors.js";
 import { CoordinatorTurn, MAX_STARTS_PER_REQUEST } from "./callers.js";
-import { COORDINATOR_PROMPT, asArgument } from "./prompts.js";
+import { COORDINATOR_PROMPT, WORKSPACES_MARK, asArgument } from "./prompts.js";
 
 const PID_KEY = "coord";
 const MAX_MINUTES = 5;
@@ -22,6 +22,9 @@ const checkText = ({ check_status: result }) =>
  * @property {boolean} [binds]        Without a workspace: the first task a reply starts decides it.
  * @property {number|null} [threadId] The chat its tasks are listed under.
  * @property {string|null} [channelId] The chat outside Kahya its replies can write in.
+ * @property {string} [model]           The model the user chose for the replies; the account's own when empty.
+ * @property {{ account: string, model: string }|null} [work]  Who the user chose for the work of this chat.
+ * @property {{ id: number, only: boolean }|null} [project]     The project its tasks run in.
  * @property {string} brief           Rules of this conversation, put in front of every turn.
  * @property {string} [onReport]      What to do with the report of work it started.
  * @property {(turn: { asked: boolean }) => { left: number, reason: string }} [budget]  How many tasks
@@ -41,6 +44,7 @@ export class Coordinator {
   #chat;
   #settings;
   #outside;
+  #overview;
   #bus;
   #inbox = [];
 
@@ -50,7 +54,7 @@ export class Coordinator {
   currentConversation = null;
 
   /** @param {object} options  `outside.conversation(id)` returns the {@link Outside} of a conversation, or null when it is gone. */
-  constructor({ registry, engines, accounts, cli, tasks, chat, settings, outside, bus }) {
+  constructor({ registry, engines, accounts, cli, tasks, chat, settings, outside, overview, bus }) {
     this.#registry = registry;
     this.#engines = engines;
     this.#accounts = accounts;
@@ -59,6 +63,7 @@ export class Coordinator {
     this.#chat = chat;
     this.#settings = settings;
     this.#outside = outside;
+    this.#overview = overview;
     this.#bus = bus;
     bus.on("task-finished", ({ task, turn }) => {
       if (task.source === "coordinator" && task.status !== "cancelled") this.#receiveReport(task, turn);
@@ -93,6 +98,14 @@ export class Coordinator {
     if (this.currentTurn) throw new UserError("The coordinator is still replying. Wait or stop it first.");
     this.#settings.delete(sessionKey(account, conversation));
     this.#say("divider", "New conversation", null, conversation);
+  }
+
+  /** Drops the memory of a conversation that is moved or deleted. With `note`, the page shows why. */
+  forget(conversation, note = "") {
+    const account = this.#registry.coordinatorAccount();
+    this.#inbox = this.#inbox.filter((message) => message.conversation !== conversation);
+    if (account) this.#settings.delete(sessionKey(account, conversation));
+    if (note) this.#say("divider", note, null, conversation);
   }
 
   /**
@@ -145,10 +158,7 @@ ${outside?.onReport || "Summarise it briefly for the user."}`;
     this.currentConversation = conversation;
     this.#bus.emit("change", { what: "coordinator" });
     try {
-      // The rules of a conversation come first; a line of its own keeps them apart from what the user wrote.
-      const said = message.fromUser && outside ? `${USER_MARK}\n${message.text}` : message.text;
-      const prompt = outside ? `${outside.brief}\n\n${said}` : said;
-      const outcome = await this.#answer(account, prompt, conversation);
+      const outcome = await this.#answer(account, this.#promptOf(message), conversation, outside?.model);
       if (outcome.status !== "done") throw new Error(outcome.error);
       this.#say("coordinator", outcome.final, taskId, conversation);
     } catch (error) {
@@ -174,6 +184,17 @@ ${outside?.onReport || "Summarise it briefly for the user."}`;
     return { ...message, outside, text, requestId };
   }
 
+  /**
+   * The rules of a conversation come first; a line of its own keeps them apart from what the user
+   * wrote. The workspaces this reply may use come along, which saves the coordinator the round of
+   * its model that asking for them would take.
+   */
+  #promptOf({ outside, fromUser, text }) {
+    if (!outside) return text;
+    const workspaces = JSON.stringify(this.#overview.brief(this.currentTurn));
+    return [outside.brief, `${WORKSPACES_MARK}\n${workspaces}`, fromUser ? `${USER_MARK}\n${text}` : text].join("\n\n");
+  }
+
   /** Work from before requests were counted has no request; its reports cannot start more on their own. */
   #permissionsFor({ workspace, requestId, outside, parts }) {
     const startedBefore = requestId ? this.#tasks.turnsForRequest(requestId) : MAX_STARTS_PER_REQUEST;
@@ -185,14 +206,15 @@ ${outside?.onReport || "Summarise it briefly for the user."}`;
       ...{ onlyWorkspace: outside.workspace ?? workspace ?? null, requestId, startedBefore },
       ...{ channelId: outside.channelId ?? null, budget: outside.budget ? outside.budget({ asked }) : null },
       ...{ threadId: outside.threadId ?? null, binds: !!outside.binds },
+      ...{ work: outside.work ?? null, project: outside.project ?? null },
     });
   }
 
-  async #answer(account, prompt, conversation) {
+  async #answer(account, prompt, conversation, model) {
     const engine = this.#engines.get(account.engine);
     await this.#accounts.prepare(account);
     const key = sessionKey(account, conversation);
-    const input = { prompt: asArgument(prompt), model: account.model, session: this.#settings.get(key) };
+    const input = { prompt: asArgument(prompt), model: model || account.model, session: this.#settings.get(key) };
     return this.#cli.run(account, engine, engine.coordinator.run(input, COORDINATOR_PROMPT), {
       cwd: "/work",
       pidKey: PID_KEY,

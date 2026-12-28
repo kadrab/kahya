@@ -11,6 +11,15 @@ const TITLE_LENGTH = 120;
 const CODE = "code"; // a task that works in a copy of a project
 const MAX_AUTOMATIC_RESUMES = 5;
 const REVIEW_SKILL = "code-review";
+/** A model name becomes an argument of a CLI, so it must not look like an option or hold spaces. */
+const MODEL_SHAPE = /^[\w@][\w./:@[\]-]{0,119}$/;
+
+/** The name as it is stored; empty for the account's own model. */
+export function checkModel(model) {
+  const name = String(model ?? "").trim();
+  if (name && !MODEL_SHAPE.test(name)) throw new UserError(`"${name.slice(0, 60)}" is not a model name`);
+  return name;
+}
 
 /** Rules for opening, continuing and closing tasks. Workspace boundaries are enforced here. */
 export class TaskService {
@@ -36,18 +45,27 @@ export class TaskService {
     return task;
   }
 
-  /** `profile` runs the task as a predefined agent; `skills` adds to the ones chosen automatically. */
-  dispatch({ workspace: workspaceId, project, account, prompt, skills, profile, reason = "" }, caller = userCaller) {
+  /**
+   * `profile` runs the task as a predefined agent; `skills` adds to the ones chosen automatically.
+   * Whom the user chose to do the work of a chat (`caller.work`) outranks what the coordinator asks for.
+   */
+  dispatch(
+    { workspace: workspaceId, project, account: named, model: wanted, prompt, skills, profile, reason = "" },
+    caller = userCaller,
+  ) {
+    const { account, model } = caller.work ?? { account: named, model: wanted };
     const workspace = this.#registry.requireWorkspace(workspaceId);
     caller.authorizeStart(workspace.id);
     const text = requireText(prompt, "The task text is empty");
     const role = findProfile(profile);
-    const chosenProject = this.#projectFor(workspace, project, role);
-    const chosenAccount = this.#chooseAccount(workspace, account);
+    const chosenProject = this.#projectFor(workspace, project, role, caller);
+    const chosenModel = checkModel(model);
+    const chosenAccount = this.#chooseAccount(workspace, account, chosenModel);
     const kind = role ? role.kind : chosenProject ? CODE : "";
     const id = this.#tasks.create({
       workspaceId: workspace.id,
       account: chosenAccount,
+      model: chosenModel,
       projectId: chosenProject ? chosenProject.id : null,
       title: nameFromPrompt(text),
       reason: reason || (account ? "" : "Default account of the workspace"),
@@ -65,18 +83,30 @@ export class TaskService {
   continue(id, prompt, caller = userCaller) {
     const task = this.get(id, caller);
     caller.authorizeStart(task.workspace_id);
+    requireOwnProject(task, caller);
     requireSettled(task);
     this.#requireIntact(task);
     const account = this.#registry.account(task.account_id);
-    this.#tasks.requeue(id, { account, prompt: requireText(prompt, "The message is empty"), ...originOf(caller) });
+    this.#tasks.requeue(id, {
+      ...{ account, model: task.model, prompt: requireText(prompt, "The message is empty") },
+      ...originOf(caller),
+    });
     this.copyOf(task).startNextRound();
     return this.#queued(id, caller);
+  }
+
+  /** The model of the task's next run; empty for the one its account is set to. */
+  setModel(id, model) {
+    const task = this.get(id);
+    this.#tasks.setModel(task.id, checkModel(model));
+    this.#changed(task.id);
   }
 
   /** A second account of the same workspace looks at changes that are waiting for approval. */
   review(id, { account: wanted } = {}, caller = userCaller) {
     const task = this.get(id, caller);
     caller.authorizeStart(task.workspace_id);
+    requireOwnProject(task, caller);
     requireSettled(task);
     if (!task.changed || task.applied_at) throw new UserError("There are no changes waiting for approval");
     this.#requireIntact(task);
@@ -110,7 +140,10 @@ export class TaskService {
     const account = this.#registry.account(task.account_id);
     const { source, client_id: clientId } = task;
     const [{ prompt, request_id: requestId }] = interrupted;
-    this.#tasks.requeue(task.id, { account, prompt: resumePrompt(prompt), source, clientId, requestId });
+    this.#tasks.requeue(task.id, {
+      ...{ account, model: task.model, prompt: resumePrompt(prompt) },
+      ...{ source, clientId, requestId },
+    });
     this.#changed(task.id);
     return true;
   }
@@ -207,10 +240,16 @@ export class TaskService {
       throw new UserError("The account of this task was deleted. The task can only be read.");
   }
 
-  /** A profile that needs no project works in an empty folder unless one is named. */
-  #projectFor(workspace, wanted, role) {
+  /**
+   * A profile that needs no project works in an empty folder unless one is named. A chat that belongs
+   * to a project works there when none is named, and with `only` nowhere else.
+   */
+  #projectFor(workspace, wanted, role, caller) {
     const named = wanted != null && wanted !== "";
-    return role && !role.needsProject && !named ? null : this.#chooseProject(workspace, wanted);
+    if (role && !role.needsProject && !named) return null;
+    const project = this.#chooseProject(workspace, named ? wanted : caller.project?.id);
+    if (project) requireOwnProject({ project_id: project.id }, caller);
+    return project;
   }
 
   /** By id (a number) or by name. */
@@ -235,7 +274,7 @@ export class TaskService {
     return projects[0];
   }
 
-  #chooseAccount(workspace, wanted) {
+  #chooseAccount(workspace, wanted, model = "") {
     const accounts = this.#registry.accounts(workspace.id);
     if (!accounts.length) throw new UserError(`${workspace.name} has no accounts`);
     const account = wanted
@@ -243,7 +282,7 @@ export class TaskService {
       : accounts.find((a) => a.id === workspace.default_account_id) || accounts[0];
     if (!account)
       throw new UserError(`The account "${wanted}" does not belong to ${workspace.name}. The task was not sent.`, 403);
-    if (this.#engines.get(account.engine).requiresModel && !account.model)
+    if (this.#engines.get(account.engine).requiresModel && !account.model && !model)
       throw new UserError(`Choose a model for ${account.name} first`, 422);
     return account;
   }
@@ -267,6 +306,12 @@ const originOf = ({ source, clientId, requestId, threadId = null }) => ({ source
 function requireText(text, message) {
   if (!text?.trim()) throw new UserError(message);
   return text.trim();
+}
+
+/** People in a chat that was connected for one project reach that project and no other. */
+function requireOwnProject(task, { project }) {
+  if (project?.only && task.project_id && task.project_id !== project.id)
+    throw new UserError("This chat works for one project and cannot start work in another. Ask the owner.", 403);
 }
 
 function requireSettled(task) {

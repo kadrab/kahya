@@ -107,7 +107,7 @@ const place = (item) => {
 const chatLink = (item) => {
   const thread = item.thread_id && threadOf(item.thread_id);
   if (!thread) return null;
-  const href = thread.kind === "telegram" ? `#/telegram/${thread.channel_id}` : `#/chat/${thread.id}`;
+  const href = thread.kind === "telegram" ? `#/messaging/${thread.channel_id}` : `#/chat/${thread.id}`;
   return h("a.link", { href }, "Open the chat");
 };
 

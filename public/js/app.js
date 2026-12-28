@@ -1,16 +1,18 @@
 import { $, api, app, toast } from "./lib.js";
 import { agentsPage, elapsed } from "./agents.js";
 import { appearancePage, applyTheme } from "./appearance.js";
+import { archivePage } from "./archive.js";
 import { boardPage } from "./board.js";
 import { chatPage } from "./chat.js";
 import { clientsPage } from "./clients.js";
 import { historyPage } from "./history.js";
 import { connectLive } from "./live.js";
 import { drawNav } from "./nav.js";
+import { notificationsPage } from "./notifications-page.js";
 import { applyLayout, splitter } from "./panes.js";
 import { skillsPage } from "./skills.js";
 import { tasksPage } from "./tasks.js";
-import { telegramPage } from "./telegram.js";
+import { messagingPage } from "./telegram.js";
 import { captureView, restoreView } from "./view-state.js";
 import { workspacePage } from "./workspace.js";
 
@@ -20,7 +22,9 @@ const PAGES = {
   tasks: tasksPage,
   board: boardPage,
   history: historyPage,
-  telegram: telegramPage,
+  messaging: messagingPage,
+  notifications: notificationsPage,
+  archive: archivePage,
   workspace: workspacePage,
   skills: skillsPage,
   connections: clientsPage,
@@ -34,7 +38,8 @@ let shownPage = "";
 let timer;
 
 function currentRoute() {
-  const [, page, id, part] = location.hash.split("/");
+  // Links from before other messaging tools were thought of name Telegram.
+  const [, page, id, part] = location.hash.replace("#/telegram", "#/messaging").split("/");
   return { page: PAGES[page] ? page : "chat", id: id && decodeURIComponent(id), part };
 }
 

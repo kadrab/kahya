@@ -1,4 +1,5 @@
 import { h, api, app, act, go, icon, face, fold, accountsIn, projectsIn, select, isLive, pending } from "./lib.js";
+import { canMoveTo, chatActions, moveChat, openContextMenu } from "./chat-actions.js";
 import { form, input } from "./dialogs.js";
 import { layoutOption, setLayoutOption } from "./panes.js";
 import { pinRow } from "./pins.js";
@@ -8,7 +9,7 @@ const WORDS = { queued: "queued", running: "running", failed: "failed", limit: "
 let dragged = null; // kept here, so a redraw of the menu in the middle of a drag does not lose it
 
 export const hrefOf = (thread) =>
-  thread.kind === "telegram" ? `#/telegram/${thread.channel_id}` : `#/chat/${thread.id}`;
+  thread.kind === "telegram" ? `#/messaging/${thread.channel_id}` : `#/chat/${thread.id}`;
 
 /** A small button in a row of the menu. It acts without following the row's link or toggling its folder. */
 export const tool = (label, name, action) =>
@@ -27,13 +28,21 @@ export const tool = (label, name, action) =>
     icon(name),
   );
 
-/** Makes an element a place to drop a chat or a pin: `folderId` is the folder it goes into, null for none. */
-function dropInto(area, folderId) {
+/** Nothing that led to work leaves its workspace, and a pin never does. */
+const fits = (moved, area) =>
+  !!moved && (moved.kind === "chats" ? canMoveTo(moved.item, area.id) : moved.item.workspace_id === area.id);
+
+/**
+ * Makes an element a place to drop a chat or a pin. `target` is what it stands for: a folder
+ * (`folder_id`), a project (`project`), or with neither the workspace itself.
+ */
+function dropInto(area, target = {}) {
   const over = (event, on) => event.currentTarget.classList.toggle("over", on);
   return {
     ondragover: (event) => {
-      if (dragged?.item.workspace_id !== area.id) return; // nothing leaves its workspace
+      if (!fits(dragged, area)) return;
       event.preventDefault();
+      event.stopPropagation();
       over(event, true);
     },
     ondragleave: (event) => over(event, false),
@@ -43,8 +52,9 @@ function dropInto(area, folderId) {
       over(event, false);
       const moved = dragged;
       dragged = null;
-      if (!moved || moved.item.folder_id === folderId) return;
-      await api(`/${moved.kind}/${moved.item.id}`, { folder_id: folderId }, "PATCH");
+      if (!fits(moved, area)) return;
+      if (moved.kind === "chats") return moveChat(moved.item, { workspace: area.id, ...target });
+      await api(`/pins/${moved.item.id}`, { folder_id: target.folder_id ?? null }, "PATCH");
       await app.refresh();
     }),
   };
@@ -56,6 +66,7 @@ export const draggable = (kind, item) => ({
     dragged = { kind, item };
     event.dataTransfer.effectAllowed = "move";
   },
+  ondragend: () => (dragged = null),
 });
 
 const folderFields = (area, folder = {}) => [
@@ -129,13 +140,32 @@ function chatRow(thread, route) {
     {},
     h(
       ".nav-row",
-      { ...draggable("chats", thread), "aria-current": current && !route.part && "page" },
+      {
+        ...draggable("chats", thread),
+        "aria-current": current && !route.part && "page",
+        oncontextmenu: (event) => openContextMenu(event, chatActions(thread)),
+      },
       lead,
       h("a.grow", { href: hrefOf(thread), title: thread.title }, link),
       stateOf(thread),
+      tool(`More for ${thread.title}`, "more", (event) => openContextMenu(event, chatActions(thread))),
     ),
     shown && thread.runs.map((run) => runRow(thread, run, route)),
   );
+}
+
+/** A folder of the menu that a chat or a pin can be dropped on. */
+function dropFold(area, key, target, summary, content) {
+  const block = fold(key, summary, content, true, "details.nav-folder");
+  Object.entries(dropInto(area, target)).forEach(([name, handler]) => block.addEventListener(name.slice(2), handler));
+  return block;
+}
+
+/** Every project is a place for chats, also when the user made no folder for it. */
+function projectBlock(area, project, chats, route) {
+  const summary = [icon("folder"), h("span.grow", {}, project.name), h("span.mute", {}, String(chats.length))];
+  const rows = chats.map((thread) => chatRow(thread, route));
+  return dropFold(area, "nav-project-" + project.id, { project: project.id }, summary, rows);
 }
 
 function folderBlock(area, folder, chats, pins, route) {
@@ -151,11 +181,9 @@ function folderBlock(area, folder, chats, pins, route) {
     ),
   ];
   const content = [chats.map((thread) => chatRow(thread, route)), pins.map(pinRow)];
-  const block = fold("pin-folder-" + folder.id, summary, content, true, "details.nav-folder");
-  Object.entries(dropInto(area, folder.id)).forEach(([name, handler]) =>
-    block.addEventListener(name.slice(2), handler),
-  );
-  return block;
+  // In a folder that collects a project, belonging to that project is what puts a chat there.
+  const target = folder.project_id ? { project: folder.project_id, folder_id: folder.id } : { folder_id: folder.id };
+  return dropFold(area, "pin-folder-" + folder.id, target, summary, content);
 }
 
 /** In one word, what the accounts of a workspace are doing; they are listed on the workspace's own page. */
@@ -186,13 +214,16 @@ export function workspaceTree(area, route) {
   const folderOf = (thread) =>
     folders.find((folder) => folder.id === thread.folder_id) ||
     (!thread.folder_id && thread.project_id && folders.find((folder) => folder.project_id === thread.project_id));
+  /** Projects without a folder of their own, with the chats that are in no folder. */
+  const projects = projectsIn(area.id).filter((project) => !folders.some((folder) => folder.project_id === project.id));
+  const projectOf = (thread) => !folderOf(thread) && projects.find((project) => project.id === thread.project_id);
   const current = ["workspace", "board"].includes(route.page) && route.id === area.id;
   return h(
     ".nav-ws",
     { color: area.color },
     h(
       ".nav-ws-head",
-      { "aria-current": current && "page", ...dropInto(area, null) },
+      { "aria-current": current && "page", ...dropInto(area) },
       tool(isClosed ? `Open ${area.name}` : `Close ${area.name}`, isClosed ? "closed" : "open", toggle),
       h("a.nav-ws-name.grow", { href: `#/board/${area.id}` }, h("i.swatch"), h("strong", {}, area.name)),
       accountState(area),
@@ -209,13 +240,32 @@ export function workspaceTree(area, route) {
           route,
         ),
       ),
-      chats.filter((thread) => !folderOf(thread)).map((thread) => chatRow(thread, route)),
+      projects.map((project) =>
+        projectBlock(
+          area,
+          project,
+          chats.filter((thread) => projectOf(thread) === project),
+          route,
+        ),
+      ),
+      chats.filter((thread) => !folderOf(thread) && !projectOf(thread)).map((thread) => chatRow(thread, route)),
       pins.filter((pin) => !pin.folder_id).map(pinRow),
     ],
   );
 }
 
-/** Chats with the coordinator that have not led to a task yet, so they belong to no workspace. */
+/** Where archived chats are, once there are any. */
+export const archiveLink = (route) =>
+  app.state.archivedChats > 0 &&
+  h(
+    "a.nav-link",
+    { href: "#/archive", "aria-current": route.page === "archive" && "page" },
+    icon("clock"),
+    h("span.grow", {}, "Archived chats"),
+    h("span.mute", {}, String(app.state.archivedChats)),
+  );
+
+/** Chats with the coordinator that belong to no workspace until they are moved or lead to a task. */
 export function unfiledChats(route) {
   const chats = app.state.threads.filter((thread) => !thread.workspace_id).sort(byUse);
   if (!chats.length) return [];

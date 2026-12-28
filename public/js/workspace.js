@@ -1,5 +1,5 @@
 import { h, api, app, act, go, icon, wsOf, accountsIn, projectsIn } from "./lib.js";
-import { editNetwork, editProject, editWorkspace, newProject, newAccount } from "./dialogs.js";
+import { editNetwork, editProject, editWorkspace, newProject, newAccount, newTelegramChat } from "./dialogs.js";
 import { accountCard } from "./account-card.js";
 
 export function workspacePage(id) {
@@ -27,6 +27,7 @@ export function workspacePage(id) {
     ),
     block("Project folders", "Add folder", () => newProject(area), folders(projectsIn(id))),
     block("Accounts", "Add account", () => newAccount(area), accountList(accounts, area)),
+    block("Messaging", "Connect a chat", () => newTelegramChat(area.id), messaging(area)),
     block(
       "Network",
       "Change access",
@@ -43,6 +44,28 @@ const folders = (projects) =>
   projects.length
     ? h("ul.folders", {}, projects.map(folder))
     : h("p.mute", {}, "No folders yet. Accounts in this workspace cannot see any of your projects.");
+
+/** The chats in messaging tools that work for this workspace, and for which project of it. */
+function messaging(area) {
+  const chats = app.state.threads.filter((thread) => thread.kind === "telegram" && thread.workspace_id === area.id);
+  if (!chats.length)
+    return h("p.mute", {}, "Connect a Telegram channel or group, and what is asked there becomes work for a project.");
+  const projectOf = (chat) => projectsIn(area.id).find((project) => project.id === chat.project_id);
+  const row = (chat) =>
+    h(
+      "li",
+      {},
+      icon("plane"),
+      h(
+        ".grow",
+        {},
+        h("strong", {}, chat.title),
+        h("span.mute", {}, `Telegram, works for ${projectOf(chat)?.name ?? "every project"}`),
+      ),
+      h("button", { onclick: () => go("#/messaging/" + chat.channel_id) }, "Open"),
+    );
+  return h("ul.folders", {}, chats.map(row));
+}
 
 const accountList = (accounts, area) =>
   accounts.length

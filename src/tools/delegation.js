@@ -27,10 +27,11 @@ export function delegationTools({ tasks, taskService, registry, overview, board 
   return [
     {
       name: "list_workspaces",
-      description: "Lists workspaces with their projects, accounts (model, load, quota, history) and available skills.",
+      description:
+        "Lists workspaces with their projects, accounts (model, known models, load, quota, history) and available skills.",
       input: {},
       returns:
-        "{ id: string; name: string; hints: string; default_account: string | null; projects: string[]; accounts: { id: string; name: string; engine: string; model: string; good_at: string; busy: boolean; quota_used?: string; history: { done: number; failed: number; applied: number } }[]; skills: { name: string; description: string }[] }[]",
+        "{ id: string; name: string; hints: string; default_account: string | null; projects: string[]; accounts: { id: string; name: string; engine: string; model: string; models: string[]; good_at: string; busy: boolean; quota_used?: string; history: { done: number; failed: number; applied: number } }[]; skills: { name: string; description: string }[] }[]",
       run: () => overview.describe(caller),
     },
     {
@@ -40,6 +41,7 @@ export function delegationTools({ tasks, taskService, registry, overview, board 
         workspace: z.string().describe("Workspace id"),
         project: z.string().optional().describe("Project name"),
         account: z.string().optional().describe("Account id; the workspace default when empty"),
+        model: z.string().optional().describe("One of the account's models; the account's own when empty"),
         prompt: z.string().describe("The user's full request"),
         profile: z.string().optional().describe(`Run the task as a predefined agent. ${PROFILES}`),
         skills: z.array(z.string()).optional().describe("Extra skills by name. Kahya already adds the ones that fit."),

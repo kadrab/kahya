@@ -1,6 +1,7 @@
 import { h, api, app, act, toast, icon, select, draftArea, markdown, go, menu, time, face } from "./lib.js";
 import { coordinator, workspaces, accountsIn, projectsIn, wsOf } from "./lib.js";
-import { form, input } from "./dialogs.js";
+import { chatActions } from "./chat-actions.js";
+import { modelPicker } from "./models.js";
 import { layoutOption, setLayoutOption, splitter } from "./panes.js";
 import { panel } from "./panel.js";
 import { loadRun, runChat, said } from "./run.js";
@@ -25,6 +26,7 @@ let target = null; // a workspace id, or null to let the coordinator choose
 let project = "";
 let who = COORDINATOR;
 let profile = "";
+let model = ""; // of whoever answers; empty for that account's own
 
 /** A chat with what it led to beside it, or the start of a new one. */
 export async function chatPage(id, part) {
@@ -47,23 +49,9 @@ export async function chatPage(id, part) {
   );
 }
 
-const rename = (view) =>
-  form("Rename the chat", [["title", "Name", input({ required: true, maxlength: 120, value: view.title })]], (values) =>
-    api("/chats/" + view.id, values, "PATCH"),
-  );
-
 function head(view, panelHidden) {
   const area = wsOf(view.workspace_id);
   const project = app.state.projects.find((item) => item.id === view.project_id);
-  const pin = act(async () => {
-    await api("/chats/" + view.id, { pinned: !view.pinned_at }, "PATCH");
-    await app.refresh();
-  });
-  const archive = act(async () => {
-    if (!confirm(`Archive "${view.title}"? It leaves the menu; its tasks and what was said are kept.`)) return;
-    await api("/chats/" + view.id, undefined, "DELETE");
-    go("#/chat");
-  });
   const showPanel = () => setPanelHidden(view, false);
   return h(
     "header.chat-head",
@@ -74,11 +62,7 @@ function head(view, panelHidden) {
       : h("span.chip.fixed", {}, "No workspace yet"),
     project && h("span.chip.fixed", {}, project.name),
     panelHidden && h("button", { onclick: showPanel }, icon("side"), "Panel"),
-    menu("chat-" + view.id, "More", [
-      ["Rename", () => rename(view)],
-      [view.pinned_at ? "Unpin" : "Pin to the top", pin],
-      ["Archive", archive],
-    ]),
+    menu("chat-" + view.id, "More", chatActions(view)),
   );
 }
 
@@ -92,7 +76,9 @@ function talk(view) {
       view.messages.map((item) => message(view, item)),
       view.replying && h(".thinking", {}, "The coordinator is replying", h("button.quiet", { onclick: stop }, "Stop")),
     ),
-    view.archived_at ? h("p.mute", {}, "This chat was archived.") : composer(view),
+    view.archived_at
+      ? h("p.mute", {}, "This chat was archived. Restore it from the menu at the top to go on.")
+      : composer(view),
   ];
 }
 
@@ -136,10 +122,43 @@ function composer(view) {
     h(
       ".composer-foot",
       {},
-      h("p.mute.grow", {}, "Your message goes to the coordinator, with the memory of this chat."),
+      h(".picks", {}, whoAnswers(view)),
       h("button.main.square", { "aria-label": "Send", title: "Send (Enter)", onclick: send }, icon("send")),
     ),
   );
+}
+
+/** Which model replies here and who does the work. Nothing chosen leaves both to the coordinator and its account. */
+function whoAnswers(view) {
+  const set = async (changes) => {
+    await api(`/chats/${view.id}/model`, changes, "PUT");
+    await app.refresh();
+  };
+  const main = coordinator();
+  const accounts = view.workspace_id ? accountsIn(view.workspace_id) : [];
+  const worker = accounts.find((account) => account.id === view.work_account_id);
+  return [
+    main && modelPicker(main, view.model, (model) => set({ model }), "Replies with"),
+    accounts.length > 0 &&
+      h(
+        "label.pick",
+        {},
+        "Work goes to",
+        select(
+          [["", "Coordinator chooses"], ...accounts.map((account) => [account.id, account.name])],
+          worker?.id ?? "",
+          {
+            "data-hold": true,
+            onchange: act(async (event) => {
+              event.target.blur();
+              await set({ work_account: event.target.value, work_model: "" });
+            }),
+          },
+        ),
+      ),
+    worker &&
+      modelPicker(worker, view.work_model, (model) => set({ work_account: worker.id, work_model: model }), "with"),
+  ];
 }
 
 // --- a new chat
@@ -164,6 +183,7 @@ function starter(coord, areas) {
     project = "";
     who = coord ? COORDINATOR : DEFAULT;
     profile = "";
+    model = "";
     app.render();
   };
   const chip = (id, label, color) =>
@@ -178,7 +198,7 @@ function starter(coord, areas) {
     if (!text) return;
     const sent = await api("/chats", {
       ...{ text, workspace: target || undefined, project: project ? Number(project) : undefined },
-      ...{ who, profile: profile || undefined },
+      ...{ who, profile: profile || undefined, model: model || undefined },
     });
     app.drafts.chat = field.value = "";
     if (sent.task) toast(`Task ${sent.task} started.`);
@@ -207,12 +227,20 @@ function starter(coord, areas) {
       ".composer-foot",
       {},
       area
-        ? options(area, coord)
-        : h("p.mute.grow", {}, "The coordinator picks the workspace; the chat then stays with it."),
+        ? h(".picks", {}, options(area, coord))
+        : [
+            h("p.mute.grow", {}, "The coordinator picks the workspace; the chat then stays with it."),
+            modelPicker(coord, model, pickModel),
+          ],
       h("button.main.square", { "aria-label": "Send", title: "Send (Enter)", onclick: send }, icon("send")),
     ),
   );
 }
+
+const pickModel = (name) => {
+  model = name;
+  app.render();
+};
 
 /** For a chat that starts in a workspace: which project, and who does the work. */
 function options(area, coord) {
@@ -223,6 +251,8 @@ function options(area, coord) {
     app.render();
   };
   const direct = who !== COORDINATOR;
+  const byDefault = accounts.find((account) => account.id === area.default_account_id) || accounts[0];
+  const answering = direct ? accounts.find((account) => account.id === who) || byDefault : coord;
   const workers = [
     ...(coord ? [[COORDINATOR, "Coordinator splits the work"]] : []),
     [DEFAULT, "Default account"],
@@ -242,7 +272,8 @@ function options(area, coord) {
           },
         ),
       ),
-    h("label.pick", {}, "Who works", select(workers, who, { onchange: set((value) => (who = value)) })),
+    h("label.pick", {}, "Who works", select(workers, who, { onchange: set((value) => ((who = value), (model = ""))) })),
+    answering && modelPicker(answering, model, pickModel),
     direct &&
       app.state.profiles.map(({ id, name, description }) =>
         h(

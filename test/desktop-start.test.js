@@ -3,8 +3,10 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { StartError, ensureServer } from "../desktop/server-process.js";
+import { StartError, ensureServer, restartLimit, watchServer } from "../desktop/server-process.js";
 import { createApp } from "../src/http/app.js";
 import { createKahya } from "./support/kahya.js";
 
@@ -90,4 +92,44 @@ test("every answer of Kahya names its version, also a refused one", async (t) =>
   assert.equal(refused.statusCode, 401);
   assert.equal(refused.headers["x-kahya-version"], kahya.config.version);
   assert.match(kahya.config.version, /^\d+\.\d+\.\d+/);
+});
+
+test("the app notices a server that stops, but not one that answers late once", async (t) => {
+  const { options, port } = await scene(t);
+  const { server } = await ensureServer(options);
+  t.after(() => server.kill());
+  let gone = 0;
+  const end = watchServer({ port, everyMs: 20, misses: 2, onGone: () => gone++ });
+  t.after(end);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(gone, 0);
+  server.kill();
+  for (let i = 0; i < 100 && !gone; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(gone, 1, "it is told once");
+});
+
+test("something that keeps failing is not started again forever", () => {
+  let time = 0;
+  const may = restartLimit({ limit: 2, withinMs: 100, now: () => time });
+  assert.deepEqual([may(), may(), may()], [true, true, false]);
+  time = 101;
+  assert.equal(may(), true);
+});
+
+test("a second start on the same computer points to the Kahya that runs", async (t) => {
+  const port = await freePort();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "kahya-second-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const first = http.createServer((request, response) => response.writeHead(401, { "X-Kahya-Version": "9.9.9" }).end());
+  await new Promise((resolve) => first.listen(port, "127.0.0.1", resolve));
+  t.after(() => first.close());
+  const main = fileURLToPath(new URL("../src/main.js", import.meta.url));
+  const env = { ...process.env, KAHYA_HOME: home, KAHYA_PORT: String(port), KAHYA_PREFIX: "kahya-second" };
+  const second = spawn(process.execPath, [main], { env });
+  let said = "";
+  second.stdout.on("data", (chunk) => (said += chunk));
+  const code = await new Promise((resolve) => second.once("exit", resolve));
+  assert.equal(code, 0);
+  assert.match(said, new RegExp(`Kahya 9\\.9\\.9 is already running: http://127\\.0\\.0\\.1:${port}/\\?token=`));
 });

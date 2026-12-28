@@ -1,4 +1,20 @@
-import { $, h, api, app, act, toast, select, icon, terminalTheme, COORD, wsOf, accOf, go, workspaces } from "./lib.js";
+import {
+  $,
+  h,
+  api,
+  app,
+  act,
+  toast,
+  select,
+  icon,
+  terminalTheme,
+  COORD,
+  wsOf,
+  accOf,
+  go,
+  workspaces,
+  projectsIn,
+} from "./lib.js";
 
 const dlg = $("#dlg");
 export const input = (p = {}) => h("input", p);
@@ -447,7 +463,14 @@ const TELEGRAM_LEVELS = [
   ["command", "Can ask for work"],
 ];
 
-export const newTelegramChat = () =>
+/** A workspace, or one project of it. */
+const placesOfWork = () =>
+  workspaces().flatMap((area) => [
+    [area.id, `${area.name}, every project`],
+    ...projectsIn(area.id).map((project) => [`${area.id}|${project.id}`, `${area.name} / ${project.name}`]),
+  ]);
+
+export const newTelegramChat = (areaId, projectId) =>
   form(
     "Connect a Telegram chat",
     [
@@ -465,10 +488,10 @@ export const newTelegramChat = () =>
       ],
       ["name", "Name", input({ placeholder: "Release room" }), "Leave empty to use the title of the chat."],
       [
-        "workspace_id",
+        "place",
         "Works for",
-        select(workspaces().map((w) => [w.id, w.name])),
-        "The only workspace this chat can start work in. It cannot be changed later.",
+        select(placesOfWork(), [areaId, projectId].filter(Boolean).join("|")),
+        "The only place this chat can start work in. The project can be changed later, the workspace cannot.",
       ],
       [
         "default_level",
@@ -477,9 +500,12 @@ export const newTelegramChat = () =>
         "You decide per person once they have written.",
       ],
     ],
-    (values) => api("/telegram", values),
+    ({ place, ...values }) => {
+      const [workspace, project] = place.split("|");
+      return api("/telegram", { ...values, workspace_id: workspace, project_id: project });
+    },
     "Connect",
-    ({ id }) => go("#/telegram/" + id),
+    ({ id }) => go("#/messaging/" + id),
   );
 
 /** The limits of one chat: whether the coordinator listens and writes there, and how much it may start. */
@@ -493,6 +519,18 @@ export function editTelegramChat(chat) {
     `${chat.name} settings`,
     [
       ["name", "Name", input({ required: true, value: chat.name })],
+      [
+        "project_id",
+        "Works for",
+        select(
+          [
+            ["", `Every project of ${wsOf(chat.workspace_id).name}`],
+            ...projectsIn(chat.workspace_id).map((project) => [String(project.id), project.name]),
+          ],
+          String(chat.project_id ?? ""),
+        ),
+        "With a project, work asked for in this chat runs there and nowhere else.",
+      ],
       [
         "listening",
         "The coordinator listens to this chat",

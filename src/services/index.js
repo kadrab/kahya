@@ -36,6 +36,7 @@ import { ProjectCommands } from "./project-commands.js";
 import { TurnExecutor } from "./turn-executor.js";
 import { UsageLimits } from "./usage-limits.js";
 import { NetworkService } from "./network-service.js";
+import { Notifications } from "./notifications.js";
 import { PinService } from "./pin-service.js";
 import { pinTargets } from "./pin-targets.js";
 import { Registry } from "./registry.js";
@@ -120,8 +121,9 @@ export function createServices({
       return { ...outside, threadId: threads.ofChannel(outside.channelId)?.id ?? null };
     },
   };
+  const overview = new WorkspaceOverview({ registry, tasks, skills, runner, accounts });
   const coordinator = new Coordinator({
-    ...{ registry, engines, accounts, cli, tasks, chat, settings, bus },
+    ...{ registry, engines, accounts, cli, tasks, chat, settings, overview, bus },
     outside: conversations,
   });
   const chats = new ChatService({ threads, coordinator, taskService, chat, bus });
@@ -136,7 +138,7 @@ export function createServices({
   const telegramPoller = new TelegramPoller({
     ...{ channels: telegramChannels, bridge: telegram, api: telegramApi, settings, bus },
   });
-  const overview = new WorkspaceOverview({ registry, tasks, skills, runner });
+  const notifications = new Notifications({ tasks, settings, bus });
   const fleet = new FleetView({ tasks, registry });
   const auditDb = new Database(config.auditDatabase, auditMigrations);
   const audit = new AuditLog({ store: new AuditStore(auditDb), embedder, registry, tasks, clients, bus });
@@ -156,6 +158,12 @@ export function createServices({
     runner.start();
     threads.syncChannels();
     telegramPoller.start();
+    warmUp();
+  };
+  /** Starts the coordinator's container ahead of the first message, which would otherwise wait for it. */
+  const warmUp = () => {
+    const account = registry.coordinatorAccount();
+    if (account) accounts.prepare(account).catch((error) => console.error("Coordinator", error.message));
   };
   const stop = () => {
     telegramPoller.stop();
@@ -165,6 +173,6 @@ export function createServices({
     ...{ config, runtime, bus, db, tasks, chat, engines, registry, skills, accounts, clients, network, limits },
     ...{ taskService, runner, coordinator, overview, fleet, audit, scripts, start, stop },
     ...{ telegramChannels, telegram, telegramPoller, board, accountRemoval, pins },
-    ...{ threads, chats, ownerJobs, guests, inbox, agentImage, themes },
+    ...{ threads, chats, ownerJobs, guests, inbox, agentImage, themes, notifications },
   };
 }

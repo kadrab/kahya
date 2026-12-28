@@ -61,7 +61,7 @@ function facts(card, standard) {
     await api("/cards/" + card.id, { stage: event.target.value }, "PATCH");
   });
   const stages = STAGES.map((id) => [id, standard.stages[id]]);
-  const chat = card.channel_id && h("a.link", { href: "#/telegram/" + card.channel_id }, "Telegram chat");
+  const chat = card.channel_id && h("a.link", { href: "#/messaging/" + card.channel_id }, "Telegram chat");
   return h(
     "dl.facts",
     {},

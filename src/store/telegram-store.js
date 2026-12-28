@@ -1,4 +1,4 @@
-const CHANNEL_FIELDS = ["name", "default_level", "listening", "can_reply", "starts_per_day"];
+const CHANNEL_FIELDS = ["name", "project_id", "default_level", "listening", "can_reply", "starts_per_day"];
 
 /** SQL of the Telegram chats Kahya follows: their settings, who writes there and what was written. */
 export class TelegramStore {
@@ -32,9 +32,9 @@ export class TelegramStore {
 
   addChannel(channel) {
     this.#db.run(
-      `INSERT INTO telegram_channels(id,name,workspace_id,bot_id,bot_name,chat_id,chat_title,chat_type,
+      `INSERT INTO telegram_channels(id,name,workspace_id,project_id,bot_id,bot_name,chat_id,chat_title,chat_type,
          default_level,listening,can_reply,starts_per_day,created_at)
-       VALUES(@id,@name,@workspace_id,@bot_id,@bot_name,@chat_id,@chat_title,@chat_type,
+       VALUES(@id,@name,@workspace_id,@project_id,@bot_id,@bot_name,@chat_id,@chat_title,@chat_type,
          @default_level,@listening,@can_reply,@starts_per_day,@created_at)`,
       { ...channel, created_at: Date.now() },
     );

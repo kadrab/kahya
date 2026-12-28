@@ -41,6 +41,8 @@ The pencil next to a workspace in the menu opens its page, where accounts, proje
 
 Every conversation is a chat of its own, with a memory of its own. From its first task on, a chat belongs to one workspace: nothing said in it can start work in another workspace. For another workspace, start another chat.
 
+Under the message box you also choose who answers. **Replies with** is the model of the coordinator in this chat. **Work goes to** is the account that carries out its tasks, and the model it uses; _Coordinator chooses_ leaves both to the coordinator. What you choose here outranks what the coordinator would take, and you can change it at any time.
+
 ## Reading a chat
 
 ![A chat with the coordinator, the tasks it started in the menu and in the panel](screenshots/chat.jpg)
@@ -48,7 +50,7 @@ Every conversation is a chat of its own, with a memory of its own. From its firs
 - You, the coordinator and each account speak in a **colour of their own**, with a mark next to the name. The same colour is used in the menu and in the panel.
 - With a coordinator, a request is **split into parts**. Each part is a task for one account; a second account reviews changes, so nobody reviews their own work. When the parts are back you get one summary.
 - The **tasks a chat led to** are listed under it in the menu and under _Background tasks_ in the panel. _Open task_ under a reply leads to the task that reply is about.
-- The three dots at the top rename the chat, pin it to the top of its workspace or archive it.
+- The three dots at the top rename the chat, pin it to the top of its workspace, move, archive or delete it.
 - A chat sent to one account directly shows that account's work itself: what it was asked, its report and its changes.
 
 Kahya follows the light or dark setting of your system:
@@ -116,16 +118,21 @@ The menu shows each workspace with its chats, and under a chat the tasks it led 
 
 - **Open and close.** The arrow next to a workspace, a folder or a chat opens and closes it.
 - **Folders.** The plus next to a workspace adds a folder. Drag chats and pins into it, or let a folder collect the chats of one project by itself: choose the project when you create the folder.
+- **Right-click a chat**, or use the three dots next to it, to rename, pin, move, archive or delete it.
+- **Move a chat** with _Move to…_ or by dragging it onto a workspace, a project or a folder. A chat that has not led to work yet can go to any workspace; the coordinator then starts fresh there, so nothing it read in the old workspace comes along. A chat with tasks or cards stays in its workspace and moves between its projects and folders.
+- **Archived chats** at the end of the menu lists what you archived, to read, restore or delete. Deleting a chat removes what was said in it; its tasks and the search history are kept. A chat cannot be deleted while a task of it runs or has changes that wait for you.
 - **Pins.** A card, a task or a Telegram chat can be pinned from its own page and then sits under its workspace.
 - **The name of a workspace** opens its board; **the pencil** opens its page with accounts, project folders and network.
 - **Search every chat** goes by meaning and across languages, and a result leads to the chat or the task it is from.
 - A word next to a chat says what it needs: _running_, or how many tasks wait for your approval.
 
-Nothing leaves its workspace in the menu either: a chat or a pin only goes into a folder of its own workspace.
+No work leaves its workspace in the menu either: a pin, or a chat that led to work, only goes to places in its own workspace.
 
 ## A Telegram chat
 
-The coordinator can follow a Telegram channel or group through a bot. Connect it on the **Telegram** page with the bot's token and the chat's name or id, and choose the workspace it works for.
+The coordinator can follow a Telegram channel or group through a bot. Connect it under **Messaging** on the page of a workspace, with the bot's token and the chat's name or id, and choose whether it works for the whole workspace or for one project. A chat for one project stands under that project in the menu, and what is asked there starts work in that project only. Telegram is the only messaging tool so far.
+
+The **Messaging** tab in the panel shows the chats of the workspace you are talking about, next to your own chat.
 
 ![A Telegram chat kept in Kahya, with who is heard](screenshots/telegram.jpg)
 
@@ -151,7 +158,7 @@ Their agent then works with the board through short scripts (`kahya api` prints 
 - **Agents** shows one tile per account: the task it runs, for how long, its latest output as it is written and the tasks waiting behind it. Stop one task, remove one from a queue, or stop everything.
 - **Skills** are reusable instructions. Kahya picks the ones that fit a request; you can edit them or add your own.
 - **Connections** lets a CLI of your own, such as Claude Code or Codex in your terminal, act as the coordinator. It hands out tasks and reads reports through Kahya; see [scripting.md](scripting.md).
-- **Notify me** in the menu shows a browser notification when a task ends while the page is in the background.
+- **Notifications** in the menu lists the tasks that ended and what waits for you, and counts what is new since you last looked. **Notify me** on that page also shows a notification of your computer when a task ends while the page is in the background.
 
 ## Themes
 

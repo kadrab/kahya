@@ -1,6 +1,19 @@
+import { loadConfig } from "./config.js";
+import { runningKahya } from "./running.js";
 import { startServer } from "./server.js";
 
 const STOP_TIMEOUT_MS = 12_000;
+
+// One Kahya serves the browser, the desktop app and the CLIs of this computer; a second one would
+// work on the same data and containers.
+const wanted = loadConfig(process.env);
+const running = await runningKahya(wanted.port);
+if (running?.version) {
+  console.log(
+    `\nKahya ${running.version} is already running: http://127.0.0.1:${wanted.port}/?token=${wanted.uiToken}\n`,
+  );
+  process.exit(0);
+}
 
 const { config, services, url } = await startServer();
 console.log(`\nKahya is ready: ${url}\nData: ${config.home}\n`);

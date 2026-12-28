@@ -19,7 +19,7 @@ The **[user guide](docs/user-guide.md)** walks through every screen with picture
 - **One place for what waits for you.** Decisions with a suggested answer, jobs only you can do by hand, changes to approve and requests for access, all under Tasks.
 - **A board per workspace.** Cards for the projects of a workspace, in six lanes from inbox to done. A card follows the task that works on it, and what only you can decide waits in a lane of its own until you answer.
 - **Boards for other people's agents.** An agent of someone else asks, you allow reading or writing for one board, and it works with that board through short scripts. It reaches nothing else.
-- **Follows a Telegram chat.** The built-in coordinator can listen to a channel or group through a bot, answer there and hand what is asked to the agents of one workspace. You decide per person who is heard and who may ask for work, and the whole chat is kept in Kahya.
+- **Follows a Telegram chat.** The built-in coordinator can listen to a channel or group through a bot, answer there and hand what is asked to the agents of one workspace, or of one project in it. You decide per person who is heard and who may ask for work, and the whole chat is kept in Kahya.
 - **Drive it from your own CLI.** Claude Code, Codex, OpenCode, Kimi or Grok become the coordinator: they hand work to the agents from any folder and Kahya only carries it out. With scripting the CLI writes one short script per request instead of one tool call per step.
 - **Many agents at once.** The Agents page shows every account live: what it runs, what waits behind it, with a stop button on each.
 - **Your subscriptions.** You sign in through each CLI's own login screen. Kahya never asks for an API key and never reads the credentials.
@@ -75,7 +75,9 @@ The sections below are the short version. The [user guide](docs/user-guide.md) s
 - **A workspace**, a project of it, and **who works**: the coordinator, who splits the request across the accounts of that workspace, or one account directly.
 - **Let coordinator choose** leaves the workspace to the coordinator.
 
-Every conversation is a chat of its own, with its own memory. A chat belongs to one workspace from its first task on: nothing said in it can start work in another workspace, and for another workspace you start another chat. The tasks a chat led to are listed under it in the menu and in the panel beside it.
+- **Model** is what the coordinator answers with. Inside the chat you can change it at any time under **Replies with**, and under **Work goes to** you choose the account and model that carry out its tasks. Left alone, the coordinator chooses the account, and the account uses its own model.
+
+Every conversation is a chat of its own, with its own memory. A chat belongs to one workspace from its first task on: nothing said in it can start work in another workspace, and for another workspace you start another chat. Right-click a chat in the menu to rename, move, archive or delete it, or drag it onto a project; until it has led to work it can go to any workspace. The tasks a chat led to are listed under it in the menu and in the panel beside it.
 
 The panel beside a chat is empty until you open something with the plus, as a tab you can close again:
 
@@ -85,7 +87,7 @@ The panel beside a chat is empty until you open something with the plus, as a ta
 - **Terminal**: a shell in the container of the account, in the folder of the task. What you change there shows up under Changes.
 - **For you**: what in this chat waits for you.
 
-You, the coordinator and each account speak in a colour of their own. **Notify me** in the menu shows a browser notification when a task ends while the page is in the background.
+You, the coordinator and each account speak in a colour of their own. **Notifications** in the menu lists what came in and what waits for you; **Notify me** on that page also shows a notification of your computer when a task ends while the page is in the background.
 
 ### Project settings
 
@@ -163,9 +165,9 @@ Asked to work in a workspace, it splits a request into parts, gives each to the 
 
 ### 5. Let it follow a Telegram chat (optional)
 
-Needs the built-in coordinator. Create a bot with @BotFather, add it to your channel (as an administrator) or group, and connect it on the **Telegram** page with the bot's token and the chat's @name or id. From then on every message is kept there, as it arrives.
+Needs the built-in coordinator. Create a bot with @BotFather, add it to your channel (as an administrator) or group, and connect it under **Messaging**, on the page of the workspace, with the bot's token and the chat's @name or id. From then on every message is kept there, as it arrives.
 
-- **Works for** one workspace. Nothing written in the chat can start work anywhere else.
+- **Works for** one workspace, or one project of it. Nothing written in the chat can start work anywhere else. Connect one chat per project to keep their messages apart; each stands under its project in the menu.
 - **Who is heard** lists everyone who wrote. _Ignored_ is kept for you and never shown to the coordinator, _Heard_ is read and may be answered, _Can ask for work_ may also have tasks started. Someone new gets what you chose in the settings; it starts as Ignored.
 - **Settings** hold the rest of the limits: whether the coordinator listens at all, whether it may write in the chat, and how many task runs a day the chat can start.
 - What the coordinator says in the chat is shown next to what it only tells you, and you can write in the chat yourself, as the bot.

@@ -18,6 +18,8 @@ import { UserError } from "../errors.js";
  * @property {boolean} decides  Whether it settles what waits for the owner's decision on a board.
  * @property {(workspaceId: string) => void} authorizeCard  Writing on that workspace's board; throws UserError when not allowed.
  * @property {() => void} recordCard
+ * @property {{ account: string, model: string }|null} [work]  Who the user chose for the work of this chat; it outranks what the coordinator asks for.
+ * @property {{ id: number, only: boolean }|null} [project]  The project this chat belongs to: used when none is named, and with `only` no other.
  */
 
 /** The user in the web UI: unrestricted. @type {Caller} */
@@ -182,12 +184,16 @@ export class CoordinatorTurn {
     budget = null,
     threadId = null,
     binds = false,
+    work = null,
+    project = null,
   } = {}) {
     this.#onlyWorkspace = onlyWorkspace;
     this.#binds = binds;
     this.requestId = requestId;
     this.channelId = channelId;
     this.threadId = threadId;
+    this.work = work;
+    this.project = project;
     this.#startsLeft = MAX_STARTS_PER_REQUEST - startedBefore;
     this.#budget = budget;
   }

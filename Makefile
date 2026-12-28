@@ -6,10 +6,13 @@ export KAHYA_IMAGE  := $(IMAGE)
 export KAHYA_PREFIX := $(PREFIX)
 
 .DEFAULT_GOAL := up
-.PHONY: up check image down test lint format help
+.PHONY: up desktop check image down test lint format help
 
 up: check node_modules ## Install, build the agent image if missing, and start (default)
 	@npm run up
+
+desktop: check node_modules ## Open the desktop app; it starts Kahya, or uses the one that runs
+	@npm run desktop
 
 check: ## Check that Node.js 22+ and Docker are available
 	@command -v node >/dev/null || { echo "Node.js 22 or newer is required: https://nodejs.org"; exit 1; }

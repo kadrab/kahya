@@ -21,6 +21,7 @@ export function apiRoutes(app, services) {
   boardRoutes(app, services);
   pinRoutes(app, services);
   inboxRoutes(app, services);
+  themeRoutes(app, services);
 }
 
 const done = (action) => async (request) => {
@@ -275,11 +276,25 @@ function inboxRoutes(app, { inbox, ownerJobs, guests, agentImage }) {
   );
 }
 
+/** How the page looks. The style sheet itself is /theme.css. */
+function themeRoutes(app, { themes }) {
+  app.get("/api/themes", async () => themes.list());
+  app.post("/api/themes", async ({ body }) => themes.add(body));
+  app.put(
+    "/api/theme",
+    done(({ body }) => themes.choose(body)),
+  );
+  app.delete(
+    "/api/themes/:id",
+    done(({ params }) => themes.remove(params.id)),
+  );
+}
+
 const NAV_CHATS = 8;
 
 async function describeState(services) {
   const { registry, engines, skills, tasks, runner, runtime, coordinator, clients, audit, board, pins } = services;
-  const { threads, inbox, config, agentImage } = services;
+  const { threads, inbox, config, agentImage, themes } = services;
   const accounts = registry.accounts().map(async (account) => ({
     ...account,
     auth: parseOrNull(account.auth),
@@ -305,6 +320,7 @@ async function describeState(services) {
     pins: pins.list(),
     threads: threads.list(),
     waiting: inbox.count(),
+    theme: themes.chosen(),
     guestAddress: config.guestAddress,
     image: await agentImage.status(),
   };

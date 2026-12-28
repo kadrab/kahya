@@ -50,6 +50,7 @@ const ICONS = {
   bars: "M4 6h16M4 12h16M4 18h16",
   pin: "M9 4h6l-1 6l3 3v2H7v-2l3-3zM12 15v5",
   run: "M7 5v8h10M14 10l3 3l-3 3",
+  drop: "M12 3l5 6a7 7 0 1 1-10 0zM12 3v18",
   search: "M11 18a7 7 0 1 0 0-14a7 7 0 0 0 0 14M20 20l-4-4",
 };
 export function icon(name) {
@@ -63,6 +64,11 @@ export function icon(name) {
   svg.append(path);
   return svg;
 }
+
+/** The colours of a terminal. It is drawn on a canvas, so it needs the value and not the variable. */
+export const terminalTheme = () => ({
+  background: getComputedStyle(document.documentElement).getPropertyValue("--term").trim(),
+});
 
 let toastTimer;
 export function toast(message) {

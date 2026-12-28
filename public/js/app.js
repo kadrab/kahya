@@ -1,5 +1,6 @@
 import { $, api, app, toast } from "./lib.js";
 import { agentsPage, elapsed } from "./agents.js";
+import { appearancePage, applyTheme } from "./appearance.js";
 import { boardPage } from "./board.js";
 import { chatPage } from "./chat.js";
 import { clientsPage } from "./clients.js";
@@ -23,6 +24,7 @@ const PAGES = {
   workspace: workspacePage,
   skills: skillsPage,
   connections: clientsPage,
+  appearance: appearancePage,
 };
 const REFRESH_DELAY_MS = 250;
 const MENU_RETRY_MS = 1500;
@@ -56,6 +58,7 @@ app.render = async () => {
 
 app.refresh = async () => {
   app.state = await api("/state");
+  applyTheme(app.state.theme);
   await app.render();
 };
 

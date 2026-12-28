@@ -327,6 +327,16 @@ The panel is the page's own: which tabs are open is kept in the browser. What it
 
 The menu shows each workspace with its chats, in folders the user made (`pin_folders`), and the things they pinned (`pins`). A chat is in the folder the user put it in, or else in the folder that collects its project (`pin_folders.project_id`). A chat and a pin stay under their own workspace and go only into a folder of it, which composite foreign keys repeat in the database. What can be pinned is a list of lookups by kind in `pin-targets.js`. The accounts of a workspace are on its own page; the menu says in a word when one runs or needs a login. The search asks the audit log, and a found conversation leads to its chat.
 
+## Themes
+
+`app.css` uses a variable for every colour of the interface, each with a light and a dark value (`light-dark()`). The standard theme is those values. Any other theme is a design file: the shipped ones are in `services/default-themes`, the user's own are kept as text in `themes`, and both take the same way:
+
+1. `design-file.js` reads names with colours, fonts and corner sizes from the front matter or the text.
+2. `theme-palette.js` gives the names their roles, works out what is missing and the version the file does not describe, and corrects contrast.
+3. `theme-css.js` writes the result as `GET /theme.css`, loaded after `app.css`. A design with a frame of its own sets the same variables again for `#nav`.
+
+A design file is untrusted: only parsed colours, plain font names and clamped sizes get into the style sheet. The choice is in `settings` and part of `/api/state`, so every open window follows it. To ship another theme, add its file and a line in `theme-service.js`.
+
 ## Scripting
 
 A coordinator connected by scripting reads the tools once, as a TypeScript declaration (`GET /script/api`), and then writes one small JavaScript function per request (`POST /script`) instead of calling one tool per step. The idea follows Cloudflare's Code Mode.

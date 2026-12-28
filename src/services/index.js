@@ -14,6 +14,7 @@ import { Database } from "../store/database.js";
 import { SettingsStore } from "../store/settings-store.js";
 import { TaskStore } from "../store/task-store.js";
 import { TelegramStore } from "../store/telegram-store.js";
+import { ThemeStore } from "../store/theme-store.js";
 import { ThreadStore } from "../store/thread-store.js";
 import { AccountRemoval } from "./account-removal.js";
 import { AccountService } from "./account-service.js";
@@ -47,6 +48,7 @@ import { TaskService } from "./task-service.js";
 import { TelegramBridge } from "./telegram-bridge.js";
 import { TelegramChannels } from "./telegram-channels.js";
 import { TelegramPoller } from "./telegram-poller.js";
+import { ThemeService } from "./theme-service.js";
 import { ThreadService } from "./thread-service.js";
 
 /**
@@ -144,6 +146,7 @@ export function createServices({
     ...{ store: new PinStore(db), registry, bus },
     targets: pinTargets({ tasks, board, audit, telegramChannels }),
   });
+  const themes = new ThemeService({ store: new ThemeStore(db), settings, bus });
 
   const start = async () => {
     skills.seed();
@@ -162,6 +165,6 @@ export function createServices({
     ...{ config, runtime, bus, db, tasks, chat, engines, registry, skills, accounts, clients, network, limits },
     ...{ taskService, runner, coordinator, overview, fleet, audit, scripts, start, stop },
     ...{ telegramChannels, telegram, telegramPoller, board, accountRemoval, pins },
-    ...{ threads, chats, ownerJobs, guests, inbox, agentImage },
+    ...{ threads, chats, ownerJobs, guests, inbox, agentImage, themes },
   };
 }

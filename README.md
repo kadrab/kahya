@@ -29,6 +29,7 @@ The **[user guide](docs/user-guide.md)** walks through every screen with picture
 - **Full history, searched by meaning.** Every prompt, output, report, token count and diff is kept on your computer. What was asked and answered is also kept without the code, and the search in the menu finds it in any language.
 - **Skills, chosen for you.** Reusable instructions, picked from the request without you naming them. Every coding task gets the architecture and static analysis skills.
 - **A research agent.** A predefined agent that plans, searches, verifies and writes a cited answer on its own.
+- **Themes.** Three to choose from, light or dark, or add a `DESIGN.md` and the interface takes its colours, fonts and corners.
 - **A desktop app** for macOS, Windows and Linux that offers its own updates. On a narrow screen, such as a phone, the same pages rearrange themselves.
 
 ## Quick start

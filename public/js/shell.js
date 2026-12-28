@@ -1,4 +1,4 @@
-import { h } from "./lib.js";
+import { h, terminalTheme } from "./lib.js";
 
 /** Open shells by account and task. A shell outlives the redraws of the page it is shown in. */
 const sessions = new Map();
@@ -25,7 +25,7 @@ function close(key) {
 
 function open(account, taskId, key) {
   const box = h(".term-box");
-  const terminal = new Terminal({ fontSize: 13, theme: { background: "#161926" }, cursorBlink: true });
+  const terminal = new Terminal({ fontSize: 13, theme: terminalTheme(), cursorBlink: true });
   const fit = new FitAddon.FitAddon();
   terminal.loadAddon(fit);
   terminal.open(box);

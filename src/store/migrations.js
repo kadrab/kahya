@@ -202,4 +202,8 @@ export const migrations = [
     status TEXT NOT NULL DEFAULT 'pending', workspace_id TEXT REFERENCES workspaces(id), access TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL, decided_at INTEGER, last_seen_at INTEGER);
   `,
+  `
+  CREATE TABLE themes(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, source TEXT NOT NULL, created_at INTEGER NOT NULL);
+  `,
 ];

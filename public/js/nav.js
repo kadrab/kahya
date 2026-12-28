@@ -12,6 +12,7 @@ const LINKS = [
   { page: "telegram", label: "Telegram", icon: "plane" },
   { page: "skills", label: "Skills", icon: "book" },
   { page: "connections", label: "Connections", icon: "link" },
+  { page: "appearance", label: "Appearance", icon: "drop" },
 ];
 const STATES = { run: "running", ok: "ready", off: "sign in" };
 const SEARCH_DELAY_MS = 350;

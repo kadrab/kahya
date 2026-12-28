@@ -1,4 +1,4 @@
-import { $, h, api, app, act, toast, select, icon, COORD, wsOf, accOf, go, workspaces } from "./lib.js";
+import { $, h, api, app, act, toast, select, icon, terminalTheme, COORD, wsOf, accOf, go, workspaces } from "./lib.js";
 
 const dlg = $("#dlg");
 export const input = (p = {}) => h("input", p);
@@ -404,7 +404,7 @@ export function terminal(a, mode) {
     box,
   );
   dlg.showModal();
-  const t = new Terminal({ fontSize: 13, theme: { background: "#161926" }, cursorBlink: true }),
+  const t = new Terminal({ fontSize: 13, theme: terminalTheme(), cursorBlink: true }),
     fit = new FitAddon.FitAddon();
   t.loadAddon(fit);
   t.open(box);

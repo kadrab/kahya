@@ -153,6 +153,21 @@ Their agent then works with the board through short scripts (`kahya api` prints 
 - **Connections** lets a CLI of your own, such as Claude Code or Codex in your terminal, act as the coordinator. It hands out tasks and reads reports through Kahya; see [scripting.md](scripting.md).
 - **Notify me** in the menu shows a browser notification when a task ends while the page is in the background.
 
+## Themes
+
+![The Appearance page with the Ember theme](screenshots/appearance.jpg)
+
+**Appearance** in the menu changes how Kahya looks: choose **Standard**, **Ember** or **Indigo**, and whether it is light, dark or follows your system.
+
+**Add a DESIGN.md** makes a theme from a design file of your own. Kahya reads its colours, fonts and corner sizes, in any of these forms:
+
+- tokens in the front matter: `colors:` with names such as `background`, `on-background`, `primary` and `outline`, `rounded:`, `typography:` with `fontFamily`, and `components:` with a `shell-sidebar` for a menu in a colour of its own. Names that start with `dark-` belong to the dark version.
+- a list: `- **Primary** (#6366F1): Buttons and links`
+- a table with the name in its first column
+- CSS variables: `--primary: #6366f1;`
+
+Colours are written as `#hex`, `rgb()` or `hsl()`. What the file does not name is worked out from the rest, and the tile says what that was. Text that would be too faint is made darker or lighter until it can be read, so a colour can differ a little from the file. Fonts are not downloaded: one is used when it is installed on your computer. The file's rules about layout and wording are not applied.
+
 ## On a phone
 
 On a narrow screen the menu becomes a drawer behind the button at the top, and the panel takes the place of the chat while it is open.

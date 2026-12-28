@@ -27,6 +27,9 @@ export async function createApp(services) {
   await app.register(fastifyStatic, { root: path.join(ROOT, "public") });
   for (const [prefix, folder] of Object.entries(VENDOR))
     await app.register(fastifyStatic, { root: path.join(ROOT, folder), prefix, decorateReply: false });
+  app.get("/theme.css", async (request, reply) =>
+    reply.type("text/css; charset=utf-8").header("Cache-Control", "no-store").send(services.themes.css()),
+  );
   apiRoutes(app, services);
   socketRoutes(app, services);
   mcpRoute(app, services);

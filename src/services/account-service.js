@@ -1,12 +1,11 @@
 import { UserError } from "../errors.js";
 import { reachFromContainer } from "../runtime/egress/address.js";
+import { LIST_PROCESSES, parseProcesses } from "../runtime/process-list.js";
 import { stripAnsi } from "../text.js";
 import { COORDINATOR_WORKSPACE } from "./registry.js";
 import { COORDINATOR_PROMPT } from "./prompts.js";
 
 const INSTALL_TIMEOUT_MS = 300_000;
-/** The listing itself and what only keeps a container alive. */
-const IDLE_COMMANDS = /^(ps -eo|sleep infinity|tail -f \/dev\/null)/;
 const NO_QUOTA = "This CLI has no command for its quota; tokens spent through Kahya are shown below.";
 
 /** Manages an account's container, login, models and quota. CLI differences live in the adapter. */
@@ -93,23 +92,15 @@ export class AccountService {
   }
 
   /**
-   * What runs in the account's container right now, apart from what keeps the container itself up.
+   * What runs in the account's container right now, apart from its tasks and what keeps the container up.
    * A container that is not running is not started for the answer.
    */
   async processes(id) {
     const account = this.#registry.account(id);
     if ((await this.#runtime.state(account)) !== "running") return [];
-    const { out } = await this.#runtime.run(account, ["ps", "-eo", "pid=,etimes=,args="], { timeoutMs: 8000 });
-    return out
-      .split("\n")
-      .map((line) => /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line))
-      .filter((found) => found && Number(found[1]) > 1 && !IDLE_COMMANDS.test(found[3]))
-      .map(([, pid, seconds, command]) => ({
-        account_id: account.id,
-        pid: Number(pid),
-        seconds: Number(seconds),
-        command,
-      }));
+    const { command, env } = LIST_PROCESSES;
+    const { out } = await this.#runtime.run(account, command, { env, timeoutMs: 8000 });
+    return parseProcesses(out).map((process) => ({ account_id: account.id, ...process }));
   }
 
   /** Ends one process in the container. The project is never touched by this. */

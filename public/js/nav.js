@@ -10,7 +10,7 @@ const LINKS = [
   { page: "notifications", label: "Notifications", icon: "bell" },
   { page: "tasks", label: "Tasks", icon: "tasks" },
   { page: "board", label: "Board", icon: "lanes" },
-  { page: "skills", label: "Skills", icon: "book" },
+  { page: "skills", label: "Skills and guardians", icon: "book" },
   { page: "connections", label: "Connections", icon: "link" },
   { page: "appearance", label: "Appearance", icon: "drop" },
 ];
@@ -40,6 +40,9 @@ async function runSearch() {
 function placeOf(hit) {
   if (hit.task_id) return `#/tasks/${hit.task_id}`;
   if (hit.ref?.startsWith("thread:") && threadOf(hit.ref.slice(7))) return `#/chat/${hit.ref.slice(7)}`;
+  const aboutCard = hit.ref?.startsWith("card:") && Number(hit.ref.slice(5));
+  const chat = aboutCard && app.state.threads.find((thread) => thread.card_id === aboutCard);
+  if (chat) return `#/chat/${chat.id}`;
   if (hit.ref?.startsWith("telegram:")) return `#/messaging/${hit.ref.slice(9)}`;
   return `#/history/${hit.chat_id}`;
 }

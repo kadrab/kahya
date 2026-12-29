@@ -8,26 +8,28 @@ _Kahya_ is the Turkish word for a steward: someone who hands out the work and as
 
 ![A chat with the coordinator, the tasks it started and the panel beside it](docs/screenshots/chat.jpg)
 
-The **[user guide](docs/user-guide.md)** walks through every screen with pictures: starting a chat, the panel, Tasks, the board, the menu, Telegram and guests of a board.
+The **[user guide](docs/user-guide.md)** walks through every screen with pictures: starting a chat, the panel, Tasks, the board, the menu, Telegram, guests of a board and the agents at work.
 
 ## What it does
 
 - **Hard separation.** Accounts never do work for another workspace, not even when a usage limit is reached. The server and the database enforce this, not a prompt.
 - **Chats that stay in their workspace.** Every conversation is a chat of its own, with its own memory and the tasks it led to under it. From its first task on it belongs to one workspace.
 - **A coordinator that splits the work.** Name a workspace and a project, and the built-in coordinator divides the request among the accounts there, has a second account review the changes and sums up.
-- **A panel beside every chat.** Open what you need as a tab and close it again: the changes of a task, its files, a terminal in its container, and what runs in the background.
+- **A chat for every piece of work.** What is asked in Telegram or started from the board gets a chat of its own. You say there what should be different, the coordinator writes the brief for the right agent, and nothing of it goes to Telegram.
+- **A panel beside every chat.** Open what you need as a tab and close it again: what the coordinator and an agent say to each other, the changes of a task, its files, a terminal in its container, and what runs in the background.
 - **One place for what waits for you.** Decisions with a suggested answer, jobs only you can do by hand, changes to approve and requests for access, all under Tasks.
 - **A board per workspace.** Cards for the projects of a workspace, in six lanes from inbox to done. A card follows the task that works on it, and what only you can decide waits in a lane of its own until you answer.
 - **Boards for other people's agents.** An agent of someone else asks, you allow reading or writing for one board, and it works with that board through short scripts. It reaches nothing else.
 - **Follows a Telegram chat.** The built-in coordinator can listen to a channel or group through a bot, answer there and hand what is asked to the agents of one workspace, or of one project in it. You decide per person who is heard and who may ask for work, and the whole chat is kept in Kahya.
 - **Drive it from your own CLI.** Claude Code, Codex, OpenCode, Kimi or Grok become the coordinator: they hand work to the agents from any folder and Kahya only carries it out. With scripting the CLI writes one short script per request instead of one tool call per step.
-- **Many agents at once.** The Agents page shows every account live: what it runs, what waits behind it, with a stop button on each.
+- **Many agents at once.** The Agents page shows every account live, with a console of what it writes and does, what waits behind it and a stop button on each.
 - **Your subscriptions.** You sign in through each CLI's own login screen. Kahya never asks for an API key and never reads the credentials.
 - **Limited network.** Containers only reach their AI provider, package registries and hosts you allow.
-- **Safe changes.** Agents work on a copy. You review the diff, apply it yourself and can undo it; nothing is committed for you.
+- **Safe changes.** Agents work on a copy. You review the diff, or a preview when it is Markdown, apply it yourself and can undo it; nothing is committed for you.
 - **Independent checks.** Kahya can run your test command after the agent, and a second account can review the changes.
 - **Full history, searched by meaning.** Every prompt, output, report, token count and diff is kept on your computer. What was asked and answered is also kept without the code, and the search in the menu finds it in any language.
 - **Skills, chosen for you.** Reusable instructions, picked from the request without you naming them. Every coding task gets the architecture and static analysis skills.
+- **Guardians, after every change.** Rules of your own that Kahya checks once the work is done: a layout guardian after every interface change, a performance guardian after every backend change.
 - **A research agent.** A predefined agent that plans, searches, verifies and writes a cited answer on its own.
 - **Themes.** Three to choose from, light or dark, or add a `DESIGN.md` and the interface takes its colours, fonts and corners.
 - **A desktop app** for macOS, Windows and Linux that offers its own updates. On a narrow screen, such as a phone, the same pages rearrange themselves.
@@ -48,7 +50,7 @@ With npm:
 npm ci && npm run up
 ```
 
-Both install the dependencies, build the agent image if it is missing and start the app. The first build takes several minutes and about 4.3 GB of disk space. Then open the link printed in the terminal; it contains your access token.
+Both install the dependencies, build the agent image if it is missing and start the app. The first build takes several minutes and about 5.4 GB of disk space. Then open the link printed in the terminal; it contains your access token.
 
 Press Ctrl+C to stop the app. Running tasks are stopped too; queued ones start next time. `make down` stops the containers and keeps the logins.
 
@@ -81,11 +83,13 @@ Every conversation is a chat of its own, with its own memory. A chat belongs to 
 
 The panel beside a chat is empty until you open something with the plus, as a tab you can close again:
 
-- **Background tasks**: what runs, what waits and what ended for this chat, and the processes an agent left running in its container, each with a stop button. A task opens as a chat of its own: what it was asked, what the agent wrote and did, live, and its report.
-- **Changes**: the diff of a task with **Apply to project**, **Dismiss** and **Review with** another account. **Undo** takes applied changes out again, unless the same lines were edited since.
-- **Files**: the copy a task works in, as a tree you can read. Nothing is changed from here.
+- **Background tasks**: what runs, what waits and what ended for this chat, one line each that opens to a live console of the agent, and the processes an agent left running in its container, each with a stop button. **Open** shows a task as a chat of its own: what it was asked, what the agent wrote and did, live, and its report.
+- **Changes**: the diff of a task, for Markdown also as a page with what changed marked, with **Apply to project**, **Dismiss** and **Review with** another account. **Undo** takes applied changes out again, unless the same lines were edited since.
+- **Files**: the copy a task works in, as a tree with the open file beside it, Markdown as a page. Nothing is changed from here.
 - **Terminal**: a shell in the container of the account, in the folder of the task. What you change there shows up under Changes.
 - **For you**: what in this chat waits for you.
+
+![The files of a task's copy in the panel: a Markdown file as a page, with the folders beside it](docs/screenshots/files.jpg)
 
 You, the coordinator and each account speak in a colour of their own. **Notifications** in the menu lists what came in and what waits for you; **Notify me** on that page also shows a notification of your computer when a task ends while the page is in the background.
 
@@ -107,8 +111,6 @@ To move a folder to another workspace, remove it from the first one and add it t
 ### When a usage limit is reached
 
 The account pauses until the limit resets, and the tasks behind it wait. If the CLI does not say when that is, Kahya tries again after 30 minutes. Turn on **Continue by itself after a usage limit** in the account settings to have the interrupted task go on as well, up to five times in a row. Work never moves to another account.
-
-![The changes of a task in the panel, with review, dismiss and apply](docs/screenshots/changes.jpg)
 
 If a task needs a host that is not allowed, for example `github.com` or a private package registry, open the workspace and choose **Change access** under **Network**. It lists the hosts that were refused lately.
 
@@ -171,6 +173,9 @@ Needs the built-in coordinator. Create a bot with @BotFather, add it to your cha
 - **Who is heard** lists everyone who wrote. _Ignored_ is kept for you and never shown to the coordinator, _Heard_ is read and may be answered, _Can ask for work_ may also have tasks started. Someone who writes for the first time gets what you chose in the settings, Ignored unless you change it. Changing that later does not change the people who already wrote; they are listed in the settings by name.
 - **Settings** hold the rest of the limits: whether the coordinator listens at all, whether it may write in the chat, and how many task runs a day the chat can start.
 - What the coordinator says in the chat is shown next to what it only tells you, and you can write in the chat yourself, as the bot.
+- **Each piece of work gets a chat of its own**, under the Telegram chat in the menu. There you talk with the coordinator about that work, and the panel shows what it and the agents say to each other. What you write there stays in Kahya, and the results of what you ask for there come back there.
+
+![A chat about one piece of work asked for in Telegram; the panel shows what the coordinator and the agent say to each other](docs/screenshots/work-chat.jpg)
 
 In a group a bot only sees every message when its privacy mode is off or it is an administrator, and Telegram passes on the messages of other bots only in some cases (bot-to-bot communication, since Bot API 10.0). In a channel it receives every post, so a channel is the safer place for test and analysis bots.
 
@@ -182,7 +187,8 @@ Every workspace has a **Board**. A card belongs to the workspace and, if you lik
 
 - **Lanes.** Inbox, Needs your decision, Ready, In progress, To review and Done. Drag a card, or let it move: a card goes to In progress when a task starts for it, to To review when a result waits for you, and to Done when you apply the changes.
 - **Card standard.** Each board has card types (Feature, Bug, Test result, Analysis, Chore) with a template, the names of its lanes and a few rules. Change all of it per workspace under **Card standard**; a new card starts from the template of its type, and the coordinator fills in the same one.
-- **Needs your decision.** When something is yours to settle, the coordinator puts the card there with one question, and a failed task lands there too. Write your answer on the card: **Decide** moves it on and, for a card that came out of a Telegram chat, passes your answer to the coordinator in that chat; **Decide and assign** hands it to an agent right away; **Drop the card** takes it off the board. Nobody but you can move such a card.
+- **Needs your decision.** When something is yours to settle, the coordinator puts the card there with one question, and a failed task lands there too. Write your answer on the card: **Decide** moves it on and passes your answer to the coordinator, in the chat the card came from if there is one; **Decide and assign** hands it to an agent right away; **Drop the card** takes it off the board. Nobody but you can move such a card.
+- **Work starts by itself.** With a coordinator account, a card you add goes straight to the coordinator: it splits the work among the agents of that workspace, or asks you when something has to be decided first. If no work starts, the card comes back to _Needs your decision_ with the reason. Untick **Start the work now** to only keep a card, or turn it off for the whole board under **Card standard**. Applying the changes stays with you.
 - **Assign to an agent** starts a task for the card on an account of its workspace, with the card and your decisions as the request, or with instructions of your own.
 - A coordinator keeps the board through its tools: it reads it, adds and changes cards, comments and asks you. It cannot finish or archive a card.
 
@@ -192,15 +198,27 @@ Every workspace has a **Board**. A card belongs to the workspace and, if you lik
 
 ![Tasks: decisions with a suggested answer, a job to do by hand and changes to approve](docs/screenshots/tasks.jpg)
 
-- **Tasks** is what waits for you, in four lists. _Decisions_: a question with the answer the asker suggests; approve it or write your own, and it goes back to the chat that asked. _To do by hand_: work only you can do, such as a secret on a server, with exact steps; say when it is done. _Changes to approve_ and _Access requests_ are the other two. The number in the menu is the sum.
+- **Tasks** is what waits for you, in one list. _Decisions_: a question with the answer the asker suggests; approve it or write your own, and it goes back to the chat that asked. _To do by hand_: work only you can do, such as a secret on a server, with exact steps; say when it is done. _Changes to approve_: **Review** shows every changed line over the page, with the buttons to apply, dismiss or send it back. _Access requests_ are the fourth kind. The number in the menu is the sum.
+
+![Reviewing a task over the page: a Markdown file as a preview, with what changed marked](docs/screenshots/review.jpg)
+
 - **The menu** shows each workspace with its chats, and under a chat the tasks it led to. The plus next to a workspace adds a folder: drag chats and pins into it, or let it collect the chats of one project by itself. The pencil opens the workspace's page with its accounts, project folders and network; the name opens its board. Workspaces, folders and chats open and close.
 - **Search every chat** in the menu goes by meaning and across languages: "ödeme hatası ne zaman düzeltildi" finds the chat about the checkout retry. Agents name their own task when they finish, so a chat is called "Payment retry fix" and not "please fix the…".
-- **Agents** shows one tile per account: the task it runs, for how long, its latest output as it is written, and the tasks waiting behind it. Stop one task, remove one from a queue, or stop everything. Drag the tiles into the order you like.
+- **Agents** shows one tile per account: the task it runs, for how long, a console with what it writes and does as it happens, and the tasks waiting behind it. Stop one task, remove one from a queue, or stop everything. Drag the tiles into the order you like.
+
+![Agents: a console of what every account writes and does](docs/screenshots/agents.jpg)
+
 - Everything works on a narrow screen as well: the menu becomes a drawer and the panel takes the place of the chat while it is open. Drag the border of the menu or of the panel to resize it; double-click to reset.
 
-### Skills and the research agent
+### Skills, guardians and the research agent
 
-You do not choose skills. Kahya reads the request, in English or Turkish, and installs the ones that fit; a task in a project always gets `software-architecture` and `static-analysis`. Thirteen skills come with the app, from debugging to database changes, and you can edit them or add your own on the **Skills** page.
+You do not choose skills. Kahya reads the request, in English or Turkish, and installs the ones that fit; a task in a project always gets `software-architecture` and `static-analysis`. Thirteen skills come with the app, from debugging to database changes, and you can edit them or add your own on the **Skills and guardians** page.
+
+A **guardian** holds rules for one kind of work: interface, backend, database, tests, documentation or every change. When a task changed files of that kind, Kahya starts the guardian by itself, on the account that did the work. It fixes what breaks its rules, and its result is shown with the task before you approve anything. No guardian is on at first, because each is an extra run that uses your quota; the page has three to start from.
+
+**Add from a zip** takes a skill the way skills are handed around: a folder with a `SKILL.md` and the scripts, references and assets it uses. It can become a skill or a guardian. Its scripts run in the container of the account that works, where Node.js, Playwright and Chromium are installed, so only add packages you trust.
+
+Leave the description of a skill or guardian empty and an account writes it from the instructions.
 
 For a question rather than a change, turn on **Research agent** under the message box, or let your CLI send the task with `profile: "research"`. The agent works alone in an empty folder, checks its sources and answers with citations. It needs the web: use a workspace whose network access is set to **Any public host**, ideally one without project folders.
 
@@ -266,7 +284,7 @@ flowchart LR
 - In a git repository or a subfolder of one, ignored files and untracked `.env` files are not copied. Without git, everything except `.env`, `node_modules` and virtual environments is copied. Other secret files are copied unless git ignores them.
 - A coordinator sees what you write to it, task titles and reports. If you turn off report sharing in the workspace settings, it only sees the status of tasks there. It can still read the board of a workspace it has access to; a card shows the status of its tasks, not their reports.
 - A chat belongs to one workspace from its first task on. Until then a chat with the coordinator has none, so start it with a workspace when what you write should not sit next to a question about another one.
-- The address for guests of the boards is off unless you set it. It serves one thing, asking for a board and using it, and a guest cannot start work, read a task, a report, a file or a chat, or answer a decision. It speaks plain HTTP: beyond your own computer, put it behind a VPN or a tunnel that encrypts. What a guest writes on a card is data for your coordinator, not an instruction.
+- The address for guests of the boards is off unless you set it. It serves one thing, asking for a board and using it, and a guest cannot start work, read a task, a report, a file or a chat, or answer a decision. It speaks plain HTTP: beyond your own computer, put it behind a VPN or a tunnel that encrypts. What a guest writes on a card is data for your coordinator, not an instruction, and work on a card of a guest starts only after you approved it.
 - The terminal in the panel is a shell in the account's container, with that workspace's network limits and the login data of that account in reach. What you type there is not recorded. Files in the panel are read only, and a link that an agent left in its copy is not followed out of it.
 - The desktop app downloads updates from this project's GitHub releases, and only when you say so. Its macOS build has no Apple certificate yet.
 - The search model runs on your computer; nothing you search or store is sent anywhere. It is downloaded once from huggingface.co, about 120 MB. Without it the search still works, by matching letters.

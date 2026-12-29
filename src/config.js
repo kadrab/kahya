@@ -13,6 +13,7 @@ export function loadConfig(env = process.env) {
     work: path.join(home, "work"), // copies mounted into containers
     git: path.join(home, "git"), // host only: trusted git data
     skills: path.join(home, "skills"),
+    guardians: path.join(home, "guardians"),
     clients: path.join(home, "connections"),
     network: path.join(home, "network"), // rules read by the proxy containers
     models: path.join(home, "models"), // the search model, downloaded once

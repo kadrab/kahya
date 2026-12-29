@@ -12,12 +12,14 @@ import {
   icon,
   markdown,
   draftArea,
+  fold,
   accOf,
   coordinator,
 } from "./lib.js";
 import { assignCard, editCard } from "./board-dialogs.js";
 import { PRIORITIES, STAGES, projectOf, typeName } from "./board-terms.js";
 import { pinAction } from "./pins.js";
+import { openTask } from "./task-dialog.js";
 
 const AUTHORS = { user: "You", coordinator: "Coordinator", client: "A connected CLI", kahya: "Kahya" };
 const SAID = { comment: "", question: "asked", decision: "decided" };
@@ -46,8 +48,9 @@ export function cardPane(card, standard, area) {
     ),
     facts(card, standard),
     archived && h("p.mute", {}, "This card was archived."),
-    card.stage === "decision" && !archived && decision(card, area),
+    card.stage === "decision" && !archived && decision(card, area, standard),
     card.body.trim() && h("section", {}, markdown(card.body)),
+    origin(card),
     work(card, archived),
     activity(card, archived),
   );
@@ -61,7 +64,6 @@ function facts(card, standard) {
     await api("/cards/" + card.id, { stage: event.target.value }, "PATCH");
   });
   const stages = STAGES.map((id) => [id, standard.stages[id]]);
-  const chat = card.channel_id && h("a.link", { href: "#/messaging/" + card.channel_id }, "Telegram chat");
   return h(
     "dl.facts",
     {},
@@ -75,22 +77,25 @@ function facts(card, standard) {
     fact("Project", projectOf(card)?.name || "None"),
     fact("Priority", PRIORITIES[card.priority]),
     fact("Added by", [AUTHORS[card.source], `, ${time(card.created_at)}`]),
-    (chat || card.requested_by) && fact("Asked for by", [card.requested_by, chat && " in ", chat].filter(Boolean)),
+    card.requested_by && fact("Asked for by", card.requested_by),
   );
 }
 
 /** What only the owner can settle. The answer is noted on the card and goes back to whoever asked. */
-function decision(card, area) {
+function decision(card, area, standard) {
   const key = "decision-" + card.id;
-  const heard = card.channel_id && coordinator();
-  const where = !card.channel_id
-    ? ""
-    : heard
+  const chat = card.channel_id || card.thread_id;
+  const heard = (chat || standard.auto) && coordinator();
+  const where = heard
+    ? chat
       ? " The coordinator hears it in the chat this card came from."
-      : " There is no coordinator account, so nobody passes it on to the chat this card came from.";
+      : " The coordinator goes on from there."
+    : card.channel_id
+      ? " There is no coordinator account, so nobody passes it on to the chat this card came from."
+      : "";
   const field = draftArea(key, { rows: 3, placeholder: "Your decision", "aria-label": "Your decision" });
-  const send = async (next) => {
-    await api(`/cards/${card.id}/decision`, { text: field.value, next });
+  const send = async (next, assign = false) => {
+    await api(`/cards/${card.id}/decision`, { text: field.value, next, assign });
     app.drafts[key] = field.value = "";
   };
   const decide = act(async () => {
@@ -103,7 +108,7 @@ function decision(card, area) {
     toast("Decided as suggested.");
   });
   const decideAndAssign = act(async () => {
-    await send("ready");
+    await send("ready", true);
     assignCard({ ...card, stage: "ready" });
   });
   const drop = act(async () => {
@@ -130,11 +135,30 @@ function decision(card, area) {
   );
 }
 
+/** The chat and the request a card came from, to read here. What the agents got is the coordinator's brief. */
+function origin({ id, origin: from }) {
+  if (!from) return null;
+  const { chat, at, said } = from;
+  const where = [chat.kind === "telegram" ? "Telegram" : "Chat", `"${chat.title}"`, at && time(at)];
+  return h(
+    "section.origin",
+    {},
+    h("h2", {}, "Where it came from"),
+    h("p.mute", {}, where.filter(Boolean).join(", ").replace(", ", " ")),
+    said.length > 0 &&
+      fold(
+        "origin-" + id,
+        "The original request",
+        said.map((message) => h("blockquote", {}, h("strong", {}, message.from), h("p.asked", {}, message.text))),
+      ),
+  );
+}
+
 function work(card, archived) {
   const row = (task) =>
     h(
       "button.row",
-      { onclick: () => go("#/tasks/" + task.id) },
+      { onclick: act(() => openTask(task.id)) },
       h("strong", {}, task.title),
       h("span.mute", {}, `Task ${task.id}, ${accOf(task.account_id).name}`),
       badge(task),

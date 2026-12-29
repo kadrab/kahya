@@ -20,16 +20,23 @@ import { AccountRemoval } from "./account-removal.js";
 import { AccountService } from "./account-service.js";
 import { AgentImage } from "./agent-image.js";
 import { AuditLog } from "./audit-log.js";
+import { BoardFlow } from "./board-flow.js";
 import { BoardProgress } from "./board-progress.js";
 import { BoardService } from "./board-service.js";
 import { WorkspaceOverview } from "./workspace-overview.js";
 import { ClientService } from "./client-service.js";
+import { CardChats } from "./card-chats.js";
+import { CardOrigin } from "./card-origin.js";
 import { ChatService } from "./chat-service.js";
 import { CliRunner } from "./cli-runner.js";
 import { Coordinator } from "./coordinator.js";
 import { EngineCatalog } from "./engine-catalog.js";
+import { DescriptionWriter } from "./description-writer.js";
 import { FleetView } from "./fleet-view.js";
+import { GuardianLibrary } from "./guardian-library.js";
+import { GuardianRunner } from "./guardian-runner.js";
 import { GuestService } from "./guest-service.js";
+import { InstructionService } from "./instruction-service.js";
 import { OwnerInbox } from "./owner-inbox.js";
 import { OwnerJobs } from "./owner-jobs.js";
 import { ProjectCommands } from "./project-commands.js";
@@ -57,7 +64,7 @@ import { ThreadService } from "./thread-service.js";
  * into vectors for the search and the way to Telegram are passed in.
  *
  * Events: `change` and `event` go to the UI; `task-queued`, `task-finished`, `chat-message`,
- * `channel-message`, `telegram-changed`, `card-decided`, `job-settled`, `account-updated`,
+ * `channel-message`, `telegram-changed`, `card-added`, `card-decided`, `job-settled`, `account-updated`,
  * `account-removed` and `account-resumed` let services talk without knowing each other.
  */
 export function createServices({
@@ -75,6 +82,7 @@ export function createServices({
   const engines = new EngineCatalog(db, builtin);
   const registry = new Registry({ db, engines, bus });
   const skills = new SkillLibrary(config.dirs.skills);
+  const guardians = new GuardianLibrary(config.dirs.guardians);
   const cli = new CliRunner(runtime);
   const url = `http://127.0.0.1:${config.port}`;
   const mcpUrl = `${url}/mcp`;
@@ -100,10 +108,13 @@ export function createServices({
   const executor = new TurnExecutor({
     ...{ tasks, taskService, registry, engines, accounts, skillInstaller, cli, bus },
     projectCommands: new ProjectCommands(runtime),
+    guardians: new GuardianRunner({ library: guardians, cli, installer: skillInstaller }),
   });
   const runner = new TaskRunner({ tasks, taskService, registry, engines, accounts, limits, executor, bus });
   const boardStore = new BoardStore(db);
-  const board = new BoardService({ store: boardStore, registry, taskService, bus });
+  const threadStore = new ThreadStore(db);
+  const cardChats = new CardChats({ store: threadStore, registry, bus });
+  const board = new BoardService({ store: boardStore, registry, taskService, cardChats, bus });
   new BoardProgress({ store: boardStore, tasks, bus });
   const telegramStore = new TelegramStore(db);
   const telegramChannels = new TelegramChannels({
@@ -111,21 +122,28 @@ export function createServices({
     dir: config.dirs.telegram,
   });
   const threads = new ThreadService({
-    ...{ store: new ThreadStore(db), registry, tasks, channels: telegramChannels, bus },
+    ...{ store: threadStore, registry, tasks, channels: telegramChannels, bus },
   });
-  /** A conversation is either a Telegram chat that is followed, with its limits, or one of the user's chats. */
+  /** A conversation is a Telegram chat that is followed, a card on a board or one of the user's chats, each with its limits. */
   const conversations = {
     conversation: (id) => {
       const outside = telegramChannels.conversation(id);
-      if (!outside) return threads.conversation(id);
-      return { ...outside, threadId: threads.ofChannel(outside.channelId)?.id ?? null };
+      if (!outside) return boardFlow.conversation(id) || threads.conversation(id);
+      return { ...outside, ...threads.ofFollowed(outside.channelId) };
     },
+    placeOfNote: (note) => cardChats.placeOfNote(note),
   };
-  const overview = new WorkspaceOverview({ registry, tasks, skills, runner, accounts });
+  const overview = new WorkspaceOverview({ registry, tasks, skills, guardians, runner, accounts });
   const coordinator = new Coordinator({
     ...{ registry, engines, accounts, cli, tasks, chat, settings, overview, bus },
     outside: conversations,
   });
+  const instructions = new InstructionService({
+    ...{ skills, guardians, registry, bus },
+    writer: new DescriptionWriter({ registry, engines, accounts, cli, coordinator }),
+  });
+  const cardOrigin = new CardOrigin({ chat, threads });
+  const boardFlow = new BoardFlow({ board, registry, coordinator, cardChats, cardOrigin, chat, bus });
   const chats = new ChatService({ threads, coordinator, taskService, chat, bus });
   const ownerStore = new OwnerStore(db);
   const ownerJobs = new OwnerJobs({ store: ownerStore, registry, bus });
@@ -170,9 +188,9 @@ export function createServices({
     return Promise.all([runner.shutdown(), coordinator.shutdown()]);
   };
   return {
-    ...{ config, runtime, bus, db, tasks, chat, engines, registry, skills, accounts, clients, network, limits },
+    ...{ config, runtime, bus, db, tasks, chat, engines, registry, instructions, accounts, clients, network, limits },
     ...{ taskService, runner, coordinator, overview, fleet, audit, scripts, start, stop },
-    ...{ telegramChannels, telegram, telegramPoller, board, accountRemoval, pins },
+    ...{ telegramChannels, telegram, telegramPoller, board, cardOrigin, accountRemoval, pins },
     ...{ threads, chats, ownerJobs, guests, inbox, agentImage, themes, notifications },
   };
 }

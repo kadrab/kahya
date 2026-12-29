@@ -1,6 +1,6 @@
 import { UserError } from "../errors.js";
 import { CoordinatorTurn, MAX_STARTS_PER_REQUEST } from "./callers.js";
-import { COORDINATOR_PROMPT, WORKSPACES_MARK, asArgument } from "./prompts.js";
+import { COORDINATOR_PROMPT, WORKSPACES_MARK, asArgument, taskNote } from "./prompts.js";
 
 const PID_KEY = "coord";
 const MAX_MINUTES = 5;
@@ -12,6 +12,16 @@ const STATUS_TEXT = { done: "done", limit: "usage limit reached", failed: "faile
 
 const checkText = ({ check_status: result }) =>
   result ? ` Kahya ran the project's check command itself: ${result}.` : "";
+const GUARDIAN_TEXT = {
+  passed: "found nothing",
+  fixed: "fixed something",
+  open: "left something open",
+  failed: "could not finish",
+};
+const guardiansText = ({ guardians }) =>
+  guardians.length
+    ? ` Guardians that looked at the change: ${guardians.map(({ name, status }) => `${name} ${GUARDIAN_TEXT[status]}`).join(", ")}.`
+    : "";
 
 /**
  * The limits of a conversation that reaches the coordinator from outside the UI, such as a chat.
@@ -25,6 +35,8 @@ const checkText = ({ check_status: result }) =>
  * @property {string} [model]           The model the user chose for the replies; the account's own when empty.
  * @property {{ account: string, model: string }|null} [work]  Who the user chose for the work of this chat.
  * @property {{ id: number, only: boolean }|null} [project]     The project its tasks run in.
+ * @property {string} [userBrief]     The rules for what the user themselves asks here, when they differ from `brief`.
+ * @property {number|null} [cardId]    The card this conversation is about.
  * @property {string} brief           Rules of this conversation, put in front of every turn.
  * @property {string} [onReport]      What to do with the report of work it started.
  * @property {(turn: { asked: boolean }) => { left: number, reason: string }} [budget]  How many tasks
@@ -47,13 +59,15 @@ export class Coordinator {
   #overview;
   #bus;
   #inbox = [];
+  #errands = [];
+  #onErrand = false;
 
   /** Permissions of the current reply; MCP calls are limited by it. @type {CoordinatorTurn|null} */
   currentTurn = null;
   /** The conversation that reply belongs to. @type {string|null} */
   currentConversation = null;
 
-  /** @param {object} options  `outside.conversation(id)` returns the {@link Outside} of a conversation, or null when it is gone. */
+  /** @param {object} options  `outside.conversation(id)` returns the {@link Outside} of a conversation, or null when it is gone; `outside.placeOfNote` says in which one the user reads a reply. */
   constructor({ registry, engines, accounts, cli, tasks, chat, settings, outside, overview, bus }) {
     this.#registry = registry;
     this.#engines = engines;
@@ -72,12 +86,13 @@ export class Coordinator {
     bus.on("account-removed", (account) => settings.deleteAll(sessionsOf(account)));
   }
 
-  /** What the user writes, in one of their chats. */
-  ask(text, conversation = MAIN) {
+  /** What the user writes, in one of their chats. `taskId`: the task of that chat they are talking about. */
+  ask(text, conversation = MAIN, taskId = null) {
     if (!text?.trim()) throw new UserError("The message is empty");
     if (!this.#registry.coordinatorAccount()) throw new UserError("Add a coordinator account first");
-    const requestId = this.#say("user", text.trim(), null, conversation);
-    this.#enqueue({ conversation, text: text.trim(), workspace: null, taskId: null, requestId, fromUser: true });
+    const requestId = this.#say("user", text.trim(), taskId, conversation);
+    const about = taskId ? taskNote(taskId) : "";
+    this.#enqueue({ conversation, text: text.trim(), about, workspace: null, taskId: null, requestId, fromUser: true });
   }
 
   /**
@@ -120,6 +135,17 @@ export class Coordinator {
     if (this.currentTurn && replying) await this.#cli.stop(this.#registry.coordinatorAccount(), PID_KEY);
   }
 
+  /**
+   * Runs something else on the coordinator's account. It gets its turn between two replies: Kahya's
+   * tools answer to `currentTurn`, so without one there is nothing it could start or read.
+   */
+  betweenReplies(work) {
+    return new Promise((resolve, reject) => {
+      this.#errands.push(() => work().then(resolve, reject));
+      this.#drain();
+    });
+  }
+
   /** Ends the current reply; waiting messages are not started. */
   async shutdown() {
     this.#inbox = [];
@@ -137,10 +163,20 @@ export class Coordinator {
     const body = workspace.share_reports
       ? `<report_data>\n${content}\n</report_data>`
       : "Report sharing is off for this workspace; the user can read it on the Tasks page.";
-    const text = `[SYSTEM] Task #${task.id} (${workspace.name} / ${account.name}) status: ${STATUS_TEXT[task.status]}.${checkText(turn)}
+    const text = `[SYSTEM] Task #${task.id} (${workspace.name} / ${account.name}) status: ${STATUS_TEXT[task.status]}.${checkText(turn)}${guardiansText(turn)}
 ${body}
-${outside?.onReport || "Summarise it briefly for the user."}`;
+${(!this.#askedByUser(turn.request_id) && outside?.onReport) || "Summarise it briefly for the user."}`;
     this.#enqueue({ conversation, text, workspace: workspace.id, taskId: task.id, requestId: turn.request_id });
+  }
+
+  /** The daily number is for the people outside, who spend the user's quota; the user is not held to it. */
+  #budgetOf(outside, requestId, asked) {
+    return outside.budget && !this.#askedByUser(requestId) ? outside.budget({ asked }) : null;
+  }
+
+  /** The user can write in a followed chat as well; what they ask for there is not a request of the people outside. */
+  #askedByUser(requestId) {
+    return !!requestId && this.#chat.find(requestId)?.role === "user";
   }
 
   #enqueue(message) {
@@ -150,23 +186,33 @@ ${outside?.onReport || "Summarise it briefly for the user."}`;
 
   async #drain() {
     const account = this.#registry.coordinatorAccount();
-    if (this.currentTurn || !this.#inbox.length || !account) return;
+    if (this.currentTurn || this.#onErrand) return;
+    if (!this.#inbox.length || !account) return this.#runErrand();
     const message = this.#opened(this.#inbox.shift());
     if (!message) return this.#drain();
-    const { conversation, taskId, outside } = message;
+    const { conversation, outside } = message;
     this.currentTurn = this.#permissionsFor(message);
     this.currentConversation = conversation;
     this.#bus.emit("change", { what: "coordinator" });
     try {
       const outcome = await this.#answer(account, this.#promptOf(message), conversation, outside?.model);
       if (outcome.status !== "done") throw new Error(outcome.error);
-      this.#say("coordinator", outcome.final, taskId, conversation);
+      this.#reply("coordinator", outcome.final, message);
     } catch (error) {
-      this.#say("error", `The coordinator could not reply: ${error.message}`, taskId, conversation);
+      this.#reply("error", `The coordinator could not reply: ${error.message}`, message);
     }
     this.currentTurn = null;
     this.currentConversation = null;
     this.#bus.emit("change", { what: "coordinator" });
+    this.#drain();
+  }
+
+  async #runErrand() {
+    const errand = this.#errands.shift();
+    if (!errand) return;
+    this.#onErrand = true;
+    await errand();
+    this.#onErrand = false;
     this.#drain();
   }
 
@@ -189,10 +235,12 @@ ${outside?.onReport || "Summarise it briefly for the user."}`;
    * wrote. The workspaces this reply may use come along, which saves the coordinator the round of
    * its model that asking for them would take.
    */
-  #promptOf({ outside, fromUser, text }) {
+  #promptOf({ outside, fromUser, about, text, requestId }) {
     if (!outside) return text;
     const workspaces = JSON.stringify(this.#overview.brief(this.currentTurn));
-    return [outside.brief, `${WORKSPACES_MARK}\n${workspaces}`, fromUser ? `${USER_MARK}\n${text}` : text].join("\n\n");
+    const words = fromUser ? `${USER_MARK}\n${text}` : text;
+    const brief = (this.#askedByUser(requestId) && outside.userBrief) || outside.brief;
+    return [brief, `${WORKSPACES_MARK}\n${workspaces}`, about, words].filter(Boolean).join("\n\n");
   }
 
   /** Work from before requests were counted has no request; its reports cannot start more on their own. */
@@ -204,9 +252,9 @@ ${outside?.onReport || "Summarise it briefly for the user."}`;
     return new CoordinatorTurn({
       // In a chat without a workspace a report still only leads to work in the workspace it came from.
       ...{ onlyWorkspace: outside.workspace ?? workspace ?? null, requestId, startedBefore },
-      ...{ channelId: outside.channelId ?? null, budget: outside.budget ? outside.budget({ asked }) : null },
+      ...{ channelId: outside.channelId ?? null, budget: this.#budgetOf(outside, requestId, asked) },
       ...{ threadId: outside.threadId ?? null, binds: !!outside.binds },
-      ...{ work: outside.work ?? null, project: outside.project ?? null },
+      ...{ work: outside.work ?? null, project: outside.project ?? null, cardId: outside.cardId ?? null },
     });
   }
 
@@ -223,9 +271,15 @@ ${outside?.onReport || "Summarise it briefly for the user."}`;
     });
   }
 
-  #say(role, text, taskId = null, conversation = MAIN) {
-    const id = this.#chat.add(role, text, taskId, conversation);
-    this.#bus.emit("chat-message", { role, text, conversation });
+  /** An answer to the user stays where they asked; other replies are stored where the user looks for them. */
+  #reply(role, text, { conversation, taskId, requestId, fromUser }) {
+    const shownIn = fromUser ? conversation : this.#outside.placeOfNote({ conversation, taskId, requestId });
+    this.#say(role, text, taskId, conversation, { shownIn, toUser: !!fromUser });
+  }
+
+  #say(role, text, taskId = null, conversation = MAIN, { shownIn = conversation, toUser = false } = {}) {
+    const id = this.#chat.add(role, text, taskId, shownIn);
+    this.#bus.emit("chat-message", { role, text, conversation, taskId, toUser });
     this.#bus.emit("change", { what: "chat" });
     return id;
   }

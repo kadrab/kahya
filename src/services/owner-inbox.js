@@ -24,7 +24,7 @@ export class OwnerInbox {
     return {
       decisions: waiting,
       jobs: this.#jobs.waiting(),
-      approvals: this.#tasks.open().filter(pending),
+      approvals: this.#approvals().map((task) => ({ ...task, report: this.#tasks.turns(task.id).at(-1).report })),
       requests: this.#guests.pending(),
       given: { decisions: given, jobs: this.#jobs.settled(GIVEN) },
     };
@@ -32,7 +32,11 @@ export class OwnerInbox {
 
   /** How many things wait, for the number in the menu. */
   count() {
-    const { decisions, jobs, approvals, requests } = this.list();
-    return decisions.length + jobs.length + approvals.length + requests.length;
+    const waiting = [this.#board.decisions(0).waiting, this.#jobs.waiting(), this.#approvals(), this.#guests.pending()];
+    return waiting.reduce((sum, items) => sum + items.length, 0);
+  }
+
+  #approvals() {
+    return this.#tasks.open().filter(pending);
   }
 }

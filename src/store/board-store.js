@@ -27,8 +27,8 @@ export class BoardStore {
   addCard(card) {
     const now = Date.now();
     const { lastInsertRowid } = this.#db.run(
-      `INSERT INTO board_cards(workspace_id,project_id,title,body,type,priority,stage,source,channel_id,thread_id,requested_by,created_at,updated_at)
-       VALUES(@workspace_id,@project_id,@title,@body,@type,@priority,@stage,@source,@channel_id,@thread_id,@requested_by,@now,@now)`,
+      `INSERT INTO board_cards(workspace_id,project_id,title,body,type,priority,stage,source,channel_id,thread_id,request_id,requested_by,created_at,updated_at)
+       VALUES(@workspace_id,@project_id,@title,@body,@type,@priority,@stage,@source,@channel_id,@thread_id,@request_id,@requested_by,@now,@now)`,
       { ...card, now },
     );
     return Number(lastInsertRowid);

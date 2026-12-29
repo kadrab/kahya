@@ -42,11 +42,17 @@ export class EgressGateway {
       await this.#docker.getNetwork(this.#name(kind, workspaceId)).remove().catch(ignoreMissing);
   }
 
-  /** Replaces the rules. The running proxy reads them for its next request. */
+  /**
+   * Replaces the rules. The running proxy reads them for its next request. Rules that did not change
+   * are not written again: with Docker Desktop a replaced file is missing in the container for a
+   * moment, and this is called right before every run, whose first request would then fail.
+   */
   setPolicy(workspaceId, policy) {
     const file = path.join(this.#policyDir(workspaceId), POLICY_FILE);
+    const text = JSON.stringify(policy, null, 2);
+    if (fs.existsSync(file) && fs.readFileSync(file, "utf8") === text) return;
     const temporary = `${file}.${crypto.randomUUID()}`;
-    fs.writeFileSync(temporary, JSON.stringify(policy, null, 2));
+    fs.writeFileSync(temporary, text);
     fs.renameSync(temporary, file);
   }
 

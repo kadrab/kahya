@@ -1,10 +1,11 @@
 /**
- * The skills every installation starts with. `auto` attaches a skill to every task of that kind;
- * `triggers` are extra words, also in Turkish, that the automatic choice looks for in a request.
+ * The skills every installation starts with. `summary` tells the user what a skill does; `auto`
+ * attaches it to every task of that kind; `triggers` are extra words, also in Turkish, that the automatic choice looks for in a request.
  */
 export const defaultSkills = [
   {
     name: "software-architecture",
+    summary: "Makes the agent plan where new code goes and keep to the structure the project already has.",
     auto: "code",
     description:
       "Use for every change to code: where new code belongs, how modules depend on each other and how to keep the design of the project intact",
@@ -37,6 +38,7 @@ export const defaultSkills = [
   },
   {
     name: "static-analysis",
+    summary: "Runs the project's linters, formatters and type checks, and has the agent fix what its change broke.",
     auto: "code",
     description:
       "Use for every change to code: run the project's linters, formatters, type checker and other static analysis tools and leave no new findings",
@@ -70,6 +72,7 @@ Under Tests, list each command you ran and its result, with the number of findin
   },
   {
     name: "debugging",
+    summary: "Has the agent reproduce a bug, find its real cause, fix that and prove the fix with a test.",
     description: "Use to fix a bug, error, crash, failing test or unexpected behaviour",
     triggers: "bug fix error crash broken fail hata düzelt bozuk çalışmıyor sorun çöküyor",
     body: `1. Reproduce the problem first, with the smallest input that shows it. If you cannot, say so in the report and say what you tried.
@@ -82,6 +85,7 @@ Under Tests, list each command you ran and its result, with the number of findin
   },
   {
     name: "code-review",
+    summary: "Reads a change without touching it and lists bugs, missing cases and risks, with file and line.",
     description: "Use to review code, a diff or a pull request",
     triggers: "review audit inspect incele gözden geçir kontrol et değerlendir",
     body: `Do not change files. Read the request first, then the whole diff, then the code around it.
@@ -97,6 +101,7 @@ For each finding give the file and line, how it breaks with a concrete input, an
   },
   {
     name: "writing-tests",
+    summary: "Writes tests in the style the project already uses and makes sure they fail when the code is wrong.",
     description: "Use to write tests, raise test coverage or repair failing tests",
     triggers: "test coverage unit integration spec testleri test yaz kapsam",
     body: `- Use the project's existing test tool, layout and style.
@@ -109,6 +114,7 @@ For each finding give the file and line, how it breaks with a concrete input, an
   },
   {
     name: "ui-development",
+    summary: "Builds screens from the project's own components and styles, for every state, screen size and keyboard.",
     description: "Use for frontend, interface, screen, page, design, CSS, theme and component work",
     triggers: "frontend interface layout responsive component arayüz ekran sayfa tasarım tema görünüm buton",
     body: `- Use the project's existing components, spacing and colour variables before adding new ones.
@@ -121,6 +127,7 @@ For each finding give the file and line, how it breaks with a concrete input, an
   },
   {
     name: "refactoring",
+    summary: "Cleans up code in small steps while tests make sure it still behaves the same.",
     description: "Use to restructure, clean up, simplify, rename or split existing code without changing its behaviour",
     triggers: "refactor cleanup simplify restructure rename split extract yeniden düzenle sadeleştir temizle böl ayır",
     body: `1. Make sure tests cover the behaviour you will move. If they do not, write them first and see them pass.
@@ -133,6 +140,8 @@ For each finding give the file and line, how it breaks with a concrete input, an
   },
   {
     name: "api-design",
+    summary:
+      "Keeps new endpoints and functions in line with the existing ones and does not break who already calls them.",
     description: "Use to add or change an HTTP, REST, GraphQL or RPC endpoint, a public function or another interface",
     triggers: "api endpoint rest graphql rpc route contract schema uç nokta servis arayüz sözleşme",
     body: `- Follow the conventions the API already has: naming, casing, error format, paging, versioning, authentication.
@@ -145,6 +154,7 @@ For each finding give the file and line, how it breaks with a concrete input, an
   },
   {
     name: "database-changes",
+    summary: "Changes tables and queries through safe migrations that keep existing data.",
     description: "Use to change a database schema, write a migration, add an index or write or tune SQL queries",
     triggers: "database schema migration sql query index table veritabanı tablo sorgu göç şema indeks",
     body: `- Change the schema only through the project's migration mechanism. Add a new migration; never edit one that was released.
@@ -158,6 +168,7 @@ For each finding give the file and line, how it breaks with a concrete input, an
   },
   {
     name: "security-hardening",
+    summary: "Checks who may do what, keeps secrets out of the code and closes the hole behind a vulnerability.",
     description:
       "Use for authentication, authorization, secrets, input handling, encryption or fixing a security vulnerability",
     triggers: "security auth permission token secret password vulnerability güvenlik yetki şifre parola açık zafiyet",
@@ -173,6 +184,7 @@ For each finding give the file and line, how it breaks with a concrete input, an
   },
   {
     name: "performance",
+    summary: "Measures first, fixes the slowest part and shows the numbers before and after.",
     description: "Use to make code faster, reduce memory or load, or find out why something is slow",
     triggers: "performance slow fast speed optimize memory latency performans yavaş hızlandır optimize bellek",
     body: `1. Measure first, with a realistic input, and write the number down. Do not optimize on a feeling.
@@ -184,6 +196,7 @@ For each finding give the file and line, how it breaks with a concrete input, an
   },
   {
     name: "documentation",
+    summary: "Writes documentation that a reader without context can follow, checked against the real code.",
     description: "Use to write or update a README, guide, API documentation, changelog or code comments",
     triggers: "docs readme guide changelog comment document dokümantasyon doküman belge açıkla kılavuz yorum",
     body: `- Write for the reader who arrives without context: say what it is, who it is for and how to start, in that order.
@@ -195,6 +208,7 @@ For each finding give the file and line, how it breaks with a concrete input, an
   },
   {
     name: "dependency-upgrade",
+    summary: "Updates libraries one step at a time, reads what changed and fixes what breaks.",
     description: "Use to add, upgrade, replace or remove a library, package, framework or runtime version",
     triggers: "dependency upgrade update package library version bağımlılık paket güncelle sürüm yükselt kütüphane",
     body: `1. Read the changelog and the migration notes between the current and the target version before you change anything.

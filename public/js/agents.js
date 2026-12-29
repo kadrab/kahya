@@ -1,10 +1,11 @@
-import { h, api, app, act, toast, badge, go, time, wsOf, accOf, pausedUntil, pending } from "./lib.js";
+import { h, api, app, act, toast, badge, time, wsOf, accOf, pausedUntil, pending } from "./lib.js";
 import { inSavedOrder, reorderable } from "./panes.js";
-import { eventLine } from "./run.js";
+import { agentConsole } from "./steps.js";
+import { openTask } from "./task-dialog.js";
 
-const TAIL_LINES = 40;
+const TAIL_STEPS = 120;
 const cancel = (id) => api(`/tasks/${id}/cancel`, {});
-const open = (id) => () => go("#/tasks/" + id);
+const open = (id) => act(() => openTask(id));
 
 /** Every agent at once: what it runs, live, and what waits behind it. Tiles can be dragged into order. */
 export async function agentsPage() {
@@ -92,7 +93,7 @@ function current(task) {
       "Running for ",
       h("span", { "data-since": task.started_at }, elapsed(task.started_at)),
     ),
-    h("pre.tail", { "data-turn": task.turn_id, "data-tail": TAIL_LINES }, task.events.map(eventLine)),
+    agentConsole({ id: task.turn_id, events: task.events }, { place: "agent", tail: TAIL_STEPS, running: true }),
     h(
       ".actions",
       {},

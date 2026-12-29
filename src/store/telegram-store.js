@@ -102,17 +102,17 @@ export class TelegramStore {
   }
 
   /**
-   * The latest of what was written in the chat, oldest first, together with what the coordinator
-   * noted for the owner in that conversation.
+   * The latest of what was written in the chat, oldest first, together with what the owner
+   * and the coordinator said to each other in that conversation.
    */
   timeline(channelId, conversation, limit) {
     return this.#db.all(
       `SELECT * FROM (
-         SELECT 'message' kind, id, message_id, direction, sender_key, sender_name, level, text, reply_to, at
+         SELECT 'message' kind, id, message_id, direction, sender_key, sender_name, level, text, reply_to, NULL task_id, at
          FROM telegram_messages WHERE channel_id=?
          UNION ALL
-         SELECT 'note', id, NULL, role, '', '', '', text, NULL, at
-         FROM chat WHERE conversation=? AND role IN ('coordinator','error','divider')
+         SELECT 'note', id, NULL, role, '', '', '', text, NULL, task_id, at
+         FROM chat WHERE conversation=? AND role IN ('user','coordinator','error','divider')
          ORDER BY at DESC, id DESC LIMIT ?)
        ORDER BY at, id`,
       ...[channelId, conversation, limit],

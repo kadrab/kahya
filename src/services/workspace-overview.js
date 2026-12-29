@@ -5,13 +5,15 @@ export class WorkspaceOverview {
   #registry;
   #tasks;
   #skills;
+  #guardians;
   #runner;
   #accounts;
 
-  constructor({ registry, tasks, skills, runner, accounts }) {
+  constructor({ registry, tasks, skills, guardians, runner, accounts }) {
     this.#registry = registry;
     this.#tasks = tasks;
     this.#skills = skills;
+    this.#guardians = guardians;
     this.#runner = runner;
     this.#accounts = accounts;
   }
@@ -29,12 +31,16 @@ export class WorkspaceOverview {
         projects: this.#registry.projects(workspace.id).map((project) => project.name),
         accounts: this.#registry.accounts(workspace.id).map((account) => this.#account(account)),
         skills: this.#skills.forWorkspace(workspace.id).map(({ name, description }) => ({ name, description })),
+        guardians: this.#guardians.forWorkspace(workspace.id).map(({ name, summary }) => ({ name, summary })),
       }));
   }
 
-  /** The same without the skills, which a coordinator only needs when the user asks for one. */
+  /** The same with only the names of the skills: it goes along with every message, so it is kept short. */
   brief(caller) {
-    return this.describe(caller).map((workspace) => ({ ...workspace, skills: undefined }));
+    return this.describe(caller).map((workspace) => ({
+      ...workspace,
+      skills: workspace.skills.map(({ name }) => name),
+    }));
   }
 
   #account(account) {

@@ -49,9 +49,7 @@ test("someone who may ask for work starts it in the chat's workspace and nowhere
     [
       ["message", "in", "The login test fails, please fix it"],
       ["message", "out", "On it."],
-      ["note", "coordinator", "sent to Workspace 1"],
       ["message", "out", "It is fixed."],
-      ["note", "coordinator", "told them"],
     ],
   );
   assert.equal(id, "release-room");

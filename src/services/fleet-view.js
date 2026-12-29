@@ -1,6 +1,6 @@
 import { COORDINATOR_WORKSPACE } from "./registry.js";
 
-const TAIL = 14;
+const TAIL = 60;
 const RECENT = 12;
 
 /** Everything that is going on right now, per agent: what it runs, what waits behind it, what it last wrote. */

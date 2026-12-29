@@ -4,7 +4,7 @@ import { ProjectCopy } from "../runtime/project-copy.js";
 import { isLive } from "../store/task-store.js";
 import { findProfile } from "./agent-profiles.js";
 import { userCaller } from "./callers.js";
-import { nameFromPrompt } from "./chat-namer.js";
+import { cleanName, nameFromPrompt } from "./chat-namer.js";
 import { resumePrompt, reviewPrompt } from "./prompts.js";
 
 const TITLE_LENGTH = 120;
@@ -48,9 +48,21 @@ export class TaskService {
   /**
    * `profile` runs the task as a predefined agent; `skills` adds to the ones chosen automatically.
    * Whom the user chose to do the work of a chat (`caller.work`) outranks what the coordinator asks for.
+   * `thread` is the chat the task belongs to when that is not the one the caller speaks in.
    */
   dispatch(
-    { workspace: workspaceId, project, account: named, model: wanted, prompt, skills, profile, reason = "" },
+    {
+      workspace: workspaceId,
+      project,
+      account: named,
+      model: wanted,
+      title,
+      prompt,
+      skills,
+      profile,
+      reason = "",
+      thread,
+    },
     caller = userCaller,
   ) {
     const { account, model } = caller.work ?? { account: named, model: wanted };
@@ -67,9 +79,9 @@ export class TaskService {
       account: chosenAccount,
       model: chosenModel,
       projectId: chosenProject ? chosenProject.id : null,
-      title: nameFromPrompt(text),
+      title: cleanName(title) || nameFromPrompt(text),
       reason: reason || (account ? "" : "Default account of the workspace"),
-      ...originOf(caller),
+      ...originOf(caller, thread),
       skills: this.#skillSelector.select({
         ...{ workspaceId: workspace.id, prompt: text, kind, wanted: skills },
         byWords: role ? role.matchesSkills : true,
@@ -301,7 +313,10 @@ export class TaskService {
 }
 
 /** Who a task goes back to; stored with it. */
-const originOf = ({ source, clientId, requestId, threadId = null }) => ({ source, clientId, requestId, threadId });
+const originOf = ({ source, clientId, requestId, threadId = null }, thread) => ({
+  ...{ source, clientId, requestId },
+  threadId: thread ?? threadId,
+});
 
 function requireText(text, message) {
   if (!text?.trim()) throw new UserError(message);

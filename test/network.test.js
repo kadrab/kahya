@@ -4,6 +4,7 @@ import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import test from "node:test";
+import { EgressGateway } from "../src/runtime/egress-gateway.js";
 import { reachFromContainer } from "../src/runtime/egress/address.js";
 import { decide, isPrivateAddress, parseRule, routeAllowed } from "../src/runtime/egress/policy.mjs";
 import { createProxy } from "../src/runtime/egress/proxy.mjs";
@@ -83,7 +84,7 @@ async function startProxy(t, rules) {
       );
       socket.once("data", (data) => resolve({ socket, reply: data.toString() })).on("error", reject);
     });
-  return { request, connect, setPolicy, log, targetPort };
+  return { request, connect, setPolicy, log, targetPort, policyFile };
 }
 
 test("the proxy forwards what is listed and refuses the rest", async (t) => {
@@ -112,6 +113,30 @@ test("the proxy forwards what is listed and refuses the rest", async (t) => {
   setPolicy(() => ({ mode: "open" }));
   assert.match((await connect(`localhost:${targetPort}`)).reply, /^HTTP\/1.1 403/);
   assert.ok(log.some((entry) => entry.blocked === `localhost:${targetPort}` && entry.private));
+});
+
+test("a request waits for rules that are being replaced, and nothing passes without rules", async (t) => {
+  const { request, setPolicy, targetPort, policyFile } = await startProxy(t, () => ({}));
+  const route = (port) => ({ hostRoutes: [{ port, path: "/mcp" }] });
+  fs.rmSync(policyFile);
+  const early = request(`/host/${targetPort}/mcp`, { method: "POST", body: "x" });
+  const forbidden = request(`/host/${targetPort}/api/state`);
+  setTimeout(() => setPolicy(route), 200);
+  assert.deepEqual([(await early).status, (await forbidden).status], [200, 403]);
+  fs.rmSync(policyFile);
+  assert.equal((await request(`/host/${targetPort}/mcp`)).status, 502);
+});
+
+test("rules that did not change are not written again", () => {
+  const dir = tempDir();
+  const gateway = new EgressGateway(null, { dirs: { network: dir } });
+  const file = path.join(dir, "coordinator", "policy.json");
+  gateway.setPolicy("coordinator", policy());
+  const { ino } = fs.statSync(file);
+  gateway.setPolicy("coordinator", policy());
+  assert.equal(fs.statSync(file).ino, ino);
+  gateway.setPolicy("coordinator", policy({ mode: "open" }));
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).mode, "open");
 });
 
 test("a workspace gets the hosts of its own CLIs; only the coordinator reaches the MCP server", async () => {

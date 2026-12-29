@@ -1,10 +1,10 @@
 import { UserError } from "../errors.js";
 import { agentProfiles } from "../services/agent-profiles.js";
 import { userCaller } from "../services/callers.js";
-import { SHARED_SCOPE } from "../services/skill-library.js";
 import { diffView } from "./diff-view.js";
 
 const parseOrNull = (text) => text && JSON.parse(text);
+const MAX_ZIP = 20_000_000;
 const HISTORY_CHATS = 300;
 const HISTORY_RESULTS = 30;
 
@@ -21,6 +21,7 @@ export function apiRoutes(app, services) {
   boardRoutes(app, services);
   pinRoutes(app, services);
   inboxRoutes(app, services);
+  instructionRoutes(app, services);
   themeRoutes(app, services);
 }
 
@@ -29,8 +30,8 @@ const done = (action) => async (request) => {
   return {};
 };
 
-function registryRoutes(app, { registry, engines, skills, bus, ...services }) {
-  app.get("/api/state", () => describeState({ registry, engines, skills, ...services }));
+function registryRoutes(app, { registry, engines, ...services }) {
+  app.get("/api/state", () => describeState({ registry, engines, ...services }));
   app.post("/api/workspaces", async ({ body }) => registry.addWorkspace(body));
   app.patch(
     "/api/workspaces/:id",
@@ -48,14 +49,31 @@ function registryRoutes(app, { registry, engines, skills, bus, ...services }) {
     done(({ params }) => registry.removeProject(params.id)),
   );
   app.post("/api/engines", async ({ body }) => engines.addCustom(body));
-  app.post(
-    "/api/skills",
-    done(({ body }) => {
-      if (body.scope !== SHARED_SCOPE) registry.requireWorkspace(body.scope);
-      skills.save(body);
-      bus.emit("change", { what: "skills" });
-    }),
-  );
+}
+
+/** Skills and guardians are handled alike; the page decides which fields each one has. */
+function instructionRoutes(app, { instructions }) {
+  for (const [folder, kind] of [
+    ["skills", "skill"],
+    ["guardians", "guardian"],
+  ]) {
+    app.post(
+      `/api/${folder}`,
+      done(({ body }) => instructions.save(kind, body)),
+    );
+    app.post(`/api/${folder}/import`, { bodyLimit: MAX_ZIP }, async ({ body, query }) => {
+      if (!Buffer.isBuffer(body)) throw new UserError("Choose a zip file");
+      return instructions.add(kind, body, { ...query, replace: query.replace === "yes" });
+    });
+    app.post(
+      `/api/${folder}/:scope/:name/describe`,
+      done(({ params }) => instructions.describe(kind, params)),
+    );
+    app.delete(
+      `/api/${folder}/:scope/:name`,
+      done(({ params }) => instructions.remove(kind, params)),
+    );
+  }
 }
 
 function networkRoutes(app, { network }) {
@@ -230,7 +248,7 @@ function telegramRoutes(app, { telegramChannels: channels, telegram, telegramPol
 }
 
 /** The board of a workspace, as its owner uses it: every call here is the user's own. */
-function boardRoutes(app, { board }) {
+function boardRoutes(app, { board, cardOrigin }) {
   app.get("/api/board/:workspace", async ({ params }) => board.board(params.workspace));
   app.put(
     "/api/board/:workspace/standard",
@@ -239,7 +257,10 @@ function boardRoutes(app, { board }) {
   app.post("/api/board/:workspace/cards", async ({ params, body }) =>
     board.add({ ...body, workspace: params.workspace }),
   );
-  app.get("/api/cards/:id", async ({ params }) => board.get(params.id));
+  app.get("/api/cards/:id", async ({ params }) => {
+    const card = board.get(params.id);
+    return { ...card, origin: cardOrigin.of(card) };
+  });
   app.patch("/api/cards/:id", async ({ params, body }) => board.update(params.id, body));
   app.post("/api/cards/:id/notes", async ({ params, body }) => board.comment(params.id, body.text));
   app.post("/api/cards/:id/decision", async ({ params, body }) => board.decide(params.id, body));
@@ -320,7 +341,8 @@ function themeRoutes(app, { themes }) {
 const NAV_CHATS = 8;
 
 async function describeState(services) {
-  const { registry, engines, skills, tasks, runner, runtime, coordinator, clients, audit, board, pins } = services;
+  const { registry, engines, instructions, tasks, runner, runtime, coordinator, clients, audit, board, pins } =
+    services;
   const { threads, inbox, config, agentImage, themes, notifications } = services;
   const accounts = registry.accounts().map(async (account) => ({
     ...account,
@@ -338,7 +360,8 @@ async function describeState(services) {
     projects: registry.projects(),
     removedProjects: registry.removedProjects(),
     removedAccounts: registry.removedAccounts(),
-    skills: skills.all(),
+    skills: instructions.list("skill"),
+    guardians: instructions.list("guardian"),
     clients: clients.list(),
     profiles: agentProfiles.map(({ id, name, description }) => ({ id, name, description })),
     chats: audit.chats(userCaller, NAV_CHATS),

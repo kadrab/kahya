@@ -5,6 +5,8 @@ import { modelPicker } from "./models.js";
 import { layoutOption, setLayoutOption, splitter } from "./panes.js";
 import { panel } from "./panel.js";
 import { loadRun, runChat, said } from "./run.js";
+import { talkAbout, taskInTalk } from "./talk-about.js";
+import { followedChat } from "./telegram.js";
 import { welcome } from "./welcome.js";
 
 const COORDINATOR = "coordinator";
@@ -26,28 +28,38 @@ let target = null; // a workspace id, or null to let the coordinator choose
 let project = "";
 let who = COORDINATOR;
 let profile = "";
+let lastPlace = ""; // the chat and the part of it at the last redraw
 let model = ""; // of whoever answers; empty for that account's own
 
 /** A chat with what it led to beside it, or the start of a new one. */
 export async function chatPage(id, part) {
   if (!id) return newChat();
+  const place = `${id}/${part}`;
+  if (place !== lastPlace && Number(part)) talkAbout(id, part); // a task opened beside the chat is what the user means
+  lastPlace = place;
   const view = await api("/chats/" + id).catch((error) => ({ error: error.message }));
   if (view.error) return h(".page", {}, h("header.page-head", {}, h("h1", {}, "Chat")), h("p.bad", {}, view.error));
-  const direct = view.kind === "direct" && view.origin_task_id ? await loadRun(view.origin_task_id) : null;
+  const middle = await conversation(view);
   const side = panelHidden(part) ? null : await panel(view, part, () => setPanelHidden(view, true));
   return h(
     `.chat-page${side ? "" : ".rail-hidden"}${layoutOption("railWide") && side ? ".rail-wide" : ""}`,
     { color: wsOf(view.workspace_id).color },
-    h(
-      "section.chat",
-      {},
-      head(view, !side),
-      direct ? h(".log", { "data-scroll": "run-" + view.id }, runChat(direct)) : talk(view),
-    ),
+    h("section.chat", {}, head(view, !side), middle),
     side && splitter("rail"),
     side,
   );
 }
+
+/** What was said: with one account, in a followed chat, or with the coordinator. */
+async function conversation(view) {
+  if (view.kind === "direct" && view.origin_task_id)
+    return h(".log", { "data-scroll": "run-" + view.id }, runChat(await loadRun(view.origin_task_id)));
+  const said = view.kind === "telegram" ? await followedChat(view.channel_id, between(view)) : null;
+  return talk(view, said);
+}
+
+/** Between the user and the coordinator, in a followed chat. */
+const between = (view) => (m) => message(view, { ...m, role: m.direction });
 
 function head(view, panelHidden) {
   const area = wsOf(view.workspace_id);
@@ -57,6 +69,12 @@ function head(view, panelHidden) {
     "header.chat-head",
     {},
     h("h1", {}, view.title),
+    view.card &&
+      h(
+        "a.link.mute",
+        { href: `#/board/${view.workspace_id}/${view.card.id}` },
+        [`Card ${view.card.id}`, view.card.from && `from ${view.card.from}`].filter(Boolean).join(", "),
+      ),
     area.id
       ? h("span.chip.fixed", { color: area.color }, h("i.swatch"), area.name)
       : h("span.chip.fixed", {}, "No workspace yet"),
@@ -66,14 +84,18 @@ function head(view, panelHidden) {
   );
 }
 
+const ABOUT_WORK =
+  "This chat is about one piece of work. The coordinator writes here when there is a result, and you can write to it at any time. Nobody else sees it.";
+
 /** A chat with the coordinator: what was said, and a place to go on. */
-function talk(view) {
+function talk(view, said) {
   const stop = act(() => api(`/chats/${view.id}/stop`, {}));
   return [
     h(
       ".log",
       { "aria-live": "polite", "data-bottom": true },
-      view.messages.map((item) => message(view, item)),
+      said || view.messages.map((item) => message(view, item)),
+      view.card && !view.messages.length && h("p.mute", {}, ABOUT_WORK),
       view.replying && h(".thinking", {}, "The coordinator is replying", h("button.quiet", { onclick: stop }, "Stop")),
     ),
     view.archived_at
@@ -82,12 +104,22 @@ function talk(view) {
   ];
 }
 
+/** A task named in a followed chat has its own chat; it opens there. */
+function taskPlace(view, id) {
+  const thread = app.state.threads.find((item) => item.runs.some((run) => run.id === id));
+  return `#/chat/${thread?.id ?? view.id}/${id}`;
+}
+
 function message(view, m) {
   if (m.role === "divider") return h(".msg.divider", {}, m.text);
   if (m.role === "outside")
-    return h("p.passed.mute", {}, `${time(m.at)}: your answer was passed on to the coordinator.`);
-  if (m.role === "user") return said(face("you"), "You", time(m.at), h("p.asked", {}, m.text));
-  const about = m.task_id && h("a.link", { href: `#/chat/${view.id}/${m.task_id}` }, `Open task ${m.task_id}`);
+    return h(
+      "p.passed.mute",
+      {},
+      `${time(m.at)}: ${m.text.startsWith("<board_card") ? "the card" : "your answer"} was passed on to the coordinator.`,
+    );
+  const about = m.task_id && h("a.link", { href: taskPlace(view, m.task_id) }, `Open task ${m.task_id}`);
+  if (m.role === "user") return said(face("you"), "You", time(m.at), h("p.asked", {}, m.text), about);
   const body = m.role === "error" ? h("p.bad", {}, m.text) : markdown(m.text);
   return said(face("coordinator"), "Coordinator", time(m.at), body, about);
 }
@@ -101,23 +133,31 @@ const onEnter = (send) => (event) => {
 
 function composer(view) {
   const key = "chat-" + view.id;
+  // A chat about one task needs no reminder which one is meant.
+  const only = view.card && view.runs.length === 1;
+  const about = !only && view.runs.find((run) => run.id === taskInTalk(view.id));
   const send = act(async () => {
     const text = area.value.trim();
     if (!text) return;
-    await api("/chats/" + view.id, { text });
+    await api("/chats/" + view.id, { text, task: about?.id });
     app.drafts[key] = area.value = "";
+    talkAbout(view.id, null);
   });
   const area = draftArea(key, {
     rows: 3,
     "aria-label": "Message",
-    placeholder: view.workspace_id
-      ? `Go on in this chat. It stays with ${wsOf(view.workspace_id).name}.`
-      : "Go on in this chat",
+    placeholder:
+      about || view.card
+        ? "Say what should be different. The coordinator hands it to the right agent."
+        : view.workspace_id
+          ? `Go on in this chat. It stays with ${wsOf(view.workspace_id).name}.`
+          : "Go on in this chat",
     onkeydown: onEnter(send),
   });
   return h(
     ".composer",
     {},
+    about && aboutTask(view, about),
     area,
     h(
       ".composer-foot",
@@ -125,6 +165,21 @@ function composer(view) {
       h(".picks", {}, whoAnswers(view)),
       h("button.main.square", { "aria-label": "Send", title: "Send (Enter)", onclick: send }, icon("send")),
     ),
+  );
+}
+
+/** The task the next message is about; the user can take it off again. */
+function aboutTask(view, task) {
+  const drop = () => {
+    talkAbout(view.id, null);
+    app.render();
+  };
+  return h(
+    ".about-task",
+    {},
+    h("span.mute", {}, "About"),
+    h("strong", {}, task.title),
+    h("button.quiet.square", { "aria-label": "Not about this task", onclick: drop }, icon("close")),
   );
 }
 

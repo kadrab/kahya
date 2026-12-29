@@ -1,10 +1,9 @@
 import { UserError } from "../errors.js";
-import { clip } from "../text.js";
 import { userCaller } from "./callers.js";
+import { asAttribute, asData, channelMessage } from "./channel-message.js";
 
 const MAX_TEXT = 4096; // the longest message Telegram accepts
 const TIMELINE = 300;
-const NAME_LENGTH = 80;
 const SENDERS = { user: "You", coordinator: "Coordinator" };
 /** What a message can carry instead of text; only its kind is noted, the file is not fetched. */
 const ATTACHMENTS = [
@@ -58,7 +57,7 @@ export class TelegramBridge {
     this.#announce(channel, { role: "telegram", actor: sender.name, kind: "request", text });
     if (level !== "ignore")
       this.#coordinator.tell(channel.conversation, {
-        text: asBlock(post.message_id, sender, text, level === "command"),
+        text: channelMessage(post.message_id, sender, text, level === "command"),
         canStart: level === "command",
       });
   }
@@ -137,23 +136,6 @@ function senderOf({ from, sender_chat: chat, author_signature: signature }) {
   const name = [from.first_name, from.last_name].filter(Boolean).join(" ") || from.username || String(from.id);
   return { key: `user:${from.id}`, name, username: from.username || "", kind: from.is_bot ? "bot" : "person" };
 }
-
-/** A name is chosen by its owner, so nothing in it may close the attribute or the block. */
-const asAttribute = (text) =>
-  clip(
-    String(text)
-      .replace(/["<>\s]+/g, " ")
-      .trim(),
-    NAME_LENGTH,
-  );
-
-/** Nobody in the chat can close their block early or write one that looks like the owner's. */
-const asData = (text) => text.replaceAll(/channel_message|owner_decision/g, "");
-
-const asBlock = (id, sender, text, mayAsk) =>
-  `<channel_message id="${id}" from="${asAttribute(sender.name)}" kind="${sender.kind}" may_ask_for_work="${mayAsk ? "yes" : "no"}">
-${asData(text)}
-</channel_message>`;
 
 const asDecision = (card, text) =>
   `<owner_decision card="${card.id}" title="${asAttribute(card.title)}">

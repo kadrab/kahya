@@ -9,7 +9,7 @@ const PROFILES = agentProfiles.map((profile) => `"${profile.id}": ${profile.desc
 /** Shared shapes of what the tools return, for callers that read them as an API. */
 export const TASK_TYPES = `type TaskSummary = { id: number; workspace: string; account: string; status: "queued" | "running" | "done" | "failed" | "limit" | "cancelled"; title?: string; skills: string[]; profile?: string };
 /** \`approval\`: "waiting" means the user still has to apply the changes in the Kahya UI. \`answer\` is the agent's full reply, for a research task. */
-type TaskResult = TaskSummary & { changed_files?: number; approval?: "waiting" | "applied" | "dismissed" | "none"; check?: string; report?: string; answer?: string; error?: string; note?: string };`;
+type TaskResult = TaskSummary & { changed_files?: number; approval?: "waiting" | "applied" | "dismissed" | "none"; check?: string; guardians?: { name: string; status: "passed" | "fixed" | "open" | "failed" }[]; report?: string; answer?: string; error?: string; note?: string };`;
 
 /**
  * What a coordinator can do, as plain definitions: a name, a description, a zod input and a function.
@@ -28,10 +28,10 @@ export function delegationTools({ tasks, taskService, registry, overview, board 
     {
       name: "list_workspaces",
       description:
-        "Lists workspaces with their projects, accounts (model, known models, load, quota, history) and available skills.",
+        "Lists workspaces with their projects, accounts (model, known models, load, quota, history) available skills and the guardians that check changes there.",
       input: {},
       returns:
-        "{ id: string; name: string; hints: string; default_account: string | null; projects: string[]; accounts: { id: string; name: string; engine: string; model: string; models: string[]; good_at: string; busy: boolean; quota_used?: string; history: { done: number; failed: number; applied: number } }[]; skills: { name: string; description: string }[] }[]",
+        "{ id: string; name: string; hints: string; default_account: string | null; projects: string[]; accounts: { id: string; name: string; engine: string; model: string; models: string[]; good_at: string; busy: boolean; quota_used?: string; history: { done: number; failed: number; applied: number } }[]; skills: { name: string; description: string }[]; guardians: { name: string; summary: string }[] }[]",
       run: () => overview.describe(caller),
     },
     {
@@ -42,9 +42,23 @@ export function delegationTools({ tasks, taskService, registry, overview, board 
         project: z.string().optional().describe("Project name"),
         account: z.string().optional().describe("Account id; the workspace default when empty"),
         model: z.string().optional().describe("One of the account's models; the account's own when empty"),
-        prompt: z.string().describe("The user's full request"),
+        title: z
+          .string()
+          .max(160)
+          .optional()
+          .describe(
+            "What has to be done, in three to seven words and the user's language. Never who asked for it. The card's title when empty.",
+          ),
+        prompt: z
+          .string()
+          .describe(
+            "The brief you wrote for the agent: goal, context, scope, when it is done. Not a copy of the message that asked for it",
+          ),
         profile: z.string().optional().describe(`Run the task as a predefined agent. ${PROFILES}`),
-        skills: z.array(z.string()).optional().describe("Extra skills by name. Kahya already adds the ones that fit."),
+        skills: z
+          .array(z.string())
+          .optional()
+          .describe("The skills this work needs, by name. Kahya adds the ones that belong to every task."),
         reason: z.string().optional().describe("Why this workspace and account were chosen"),
         card: z
           .number()
@@ -53,8 +67,7 @@ export function delegationTools({ tasks, taskService, registry, overview, board 
           .describe("The board card this work belongs to; the card then follows the task"),
       },
       returns: "TaskSummary",
-      run: ({ card, ...input }) =>
-        summarize(card ? board.start(card, input, caller) : taskService.dispatch(input, caller), registry),
+      run: (input) => summarize(board.dispatch(input, caller), registry),
     },
     {
       name: "continue_task",
@@ -158,7 +171,11 @@ function describeTask(task, { tasks, registry }) {
   if (isLive(task)) return summary;
   const turn = tasks.lastTurn(task.id);
   const approval = task.applied_at ? "applied" : task.closed_at ? "dismissed" : task.changed ? "waiting" : "none";
-  const result = { ...summary, changed_files: task.changed, approval, check: turn.check_status || undefined };
+  const guardians = turn.guardians.length ? turn.guardians.map(({ name, status }) => ({ name, status })) : undefined;
+  const result = {
+    ...{ ...summary, changed_files: task.changed, approval },
+    ...{ check: turn.check_status || undefined, guardians },
+  };
   if (!sharesReports(task, registry))
     return { ...result, note: "Report sharing is off for this workspace; the user can read it in the Kahya UI." };
   // The product of a profile such as research is its reply, not a diff.

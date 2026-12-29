@@ -11,6 +11,7 @@ import { socketRoutes } from "./socket-routes.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const VENDOR = {
+  "/marked/": "node_modules/marked",
   "/xterm/": "node_modules/@xterm",
   "/font/": "node_modules/@fontsource-variable/schibsted-grotesk",
 };
@@ -19,6 +20,7 @@ export async function createApp(services) {
   const app = Fastify({ bodyLimit: 2_000_000 });
   await app.register(websocket, { options: { maxPayload: 1_000_000 } });
   protectUi(app, services.config);
+  app.addContentTypeParser("application/zip", { parseAs: "buffer" }, (request, body, done) => done(null, body));
   app.setErrorHandler((error, request, reply) => {
     const status = error.statusCode || 500;
     if (status >= 500) console.error(request.method, request.url, error);

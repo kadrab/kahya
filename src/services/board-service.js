@@ -2,6 +2,7 @@ import { UserError } from "../errors.js";
 import { clip } from "../text.js";
 import { PRIORITIES, STAGES, checkStandard, withDefaults } from "./board-standard.js";
 import { userCaller } from "./callers.js";
+import { cleanName, nameFromPrompt } from "./chat-namer.js";
 
 const TITLE_LENGTH = 160;
 const BODY_LENGTH = 8000;
@@ -21,12 +22,14 @@ export class BoardService {
   #store;
   #registry;
   #taskService;
+  #cardChats;
   #bus;
 
-  constructor({ store, registry, taskService, bus }) {
+  constructor({ store, registry, taskService, cardChats, bus }) {
     this.#store = store;
     this.#registry = registry;
     this.#taskService = taskService;
+    this.#cardChats = cardChats;
     this.#bus = bus;
   }
 
@@ -68,8 +71,14 @@ export class BoardService {
   }
 
   // --- writing
-  /** A card that comes out of a chat remembers the chat, so the owner's decision can go back there. */
-  add({ workspace: workspaceId, stage = "inbox", requested_by: requestedBy = "", ...input }, caller = userCaller) {
+  /**
+   * A card that comes out of a chat remembers the chat, so the owner's decision can go back there.
+   * `card-added` lets the work on it begin; with `hold` the card is only kept.
+   */
+  add(
+    { workspace: workspaceId, stage = "inbox", requested_by: requestedBy = "", hold = false, ...input },
+    caller = userCaller,
+  ) {
     const workspace = this.#workspace(workspaceId, caller);
     caller.authorizeCard(workspace.id);
     requireStage(stage, caller);
@@ -77,8 +86,10 @@ export class BoardService {
     const id = this.#store.addCard({
       ...{ project_id: null, ...fields, workspace_id: workspace.id, stage },
       ...{ source: caller.source, channel_id: caller.channelId, thread_id: caller.threadId ?? null },
+      request_id: caller.requestId ?? null,
       requested_by: clip(String(requestedBy), NAME_LENGTH),
     });
+    this.#bus.emit("card-added", { card: this.#store.card(id), hold: !!hold });
     return this.#written(id, caller);
   }
 
@@ -119,9 +130,9 @@ export class BoardService {
 
   /**
    * The owner's answer. The card goes on to "ready", or leaves the board with `next: "drop"`.
-   * `card-decided` tells whoever asked.
+   * `card-decided` tells whoever asked; `assign` says that the owner hands out the work themselves.
    */
-  decide(id, { text = "", next = "ready" } = {}, caller = userCaller) {
+  decide(id, { text = "", next = "ready", assign = false } = {}, caller = userCaller) {
     requireOwner(caller, "decide on a card");
     const card = this.#open(id, caller);
     if (card.stage !== DECISION) throw new UserError("This card does not wait for a decision");
@@ -131,26 +142,51 @@ export class BoardService {
     this.#note(card.id, caller, DECISION, answer);
     if (dropped) this.#store.archiveCard(card.id);
     else this.#store.updateCard(card.id, { stage: "ready", question: "", suggestion: "" });
-    this.#bus.emit("card-decided", { card, text: answer, dropped });
+    this.#bus.emit("card-decided", { card, text: answer, dropped, assigned: !!assign });
     return this.#written(card.id, caller);
+  }
+
+  /**
+   * Starts a task that somebody asked for. In a reply about a card it belongs to that card, and work
+   * that a chat outside Kahya asked for always gets one, so the board shows everything that came
+   * from there. `card` names one that exists.
+   */
+  dispatch({ card, ...input }, caller = userCaller) {
+    const known = card ?? caller.cardId;
+    if (known) return this.start(known, input, caller);
+    if (!caller.channelId) return this.#taskService.dispatch(input, caller);
+    const { workspace, project = caller.project?.id, title, prompt } = input;
+    caller.authorizeStart(workspace);
+    const name = cleanName(title) || nameFromPrompt(prompt);
+    const added = this.add({ workspace, project, title: name, body: prompt, stage: "ready" }, caller);
+    try {
+      return this.start(added.id, input, caller);
+    } catch (error) {
+      this.#store.archiveCard(added.id); // nothing was started, so there is nothing to follow
+      this.#changed();
+      throw error;
+    }
   }
 
   /**
    * Starts a task for a card and lets the card follow it. The task runs in the card's workspace;
    * `input` is what `TaskService.dispatch` takes, and a workspace named there has to be the same one.
    */
-  start(id, { workspace, project, prompt, reason, ...input } = {}, caller = userCaller) {
+  start(id, { workspace, project, title, prompt, reason, ...input } = {}, caller = userCaller) {
     const card = this.#open(id, caller);
     if (workspace && workspace !== card.workspace_id)
       throw new UserError(`Card #${card.id} belongs to another workspace. The task was not sent.`, 403);
     this.#authorizeChange(card, caller);
+    caller.authorizeStart(card.workspace_id); // before a chat is opened for it
     const task = this.#taskService.dispatch(
       {
         ...input,
         workspace: card.workspace_id,
         project: project || this.#projectName(card),
+        title: title || card.title,
         prompt: prompt?.trim() || this.#request(card),
         reason: reason || `Card #${card.id}`,
+        thread: this.#cardChats.forWork(card, title || card.title, caller),
       },
       caller,
     );

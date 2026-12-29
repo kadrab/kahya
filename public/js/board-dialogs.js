@@ -1,4 +1,4 @@
-import { h, api, app, select, toast, icon, accountsIn, projectsIn, accOf, go } from "./lib.js";
+import { h, api, app, select, toast, icon, accountsIn, projectsIn, accOf, coordinator, go } from "./lib.js";
 import { form, input } from "./dialogs.js";
 import { PRIORITIES, STAGES } from "./board-terms.js";
 
@@ -41,8 +41,18 @@ export function newCard(area, standard, project = "") {
         ]),
       ],
       ["body", "Details", body],
+      ...(standard.auto && coordinator()
+        ? [
+            [
+              "start",
+              "Start the work now",
+              input({ type: "checkbox", checked: true }),
+              "The coordinator hands it to the right agents, or asks you when something has to be decided first.",
+            ],
+          ]
+        : []),
     ],
-    (values) => api(`/board/${area.id}/cards`, values),
+    ({ start, ...values }) => api(`/board/${area.id}/cards`, { ...values, hold: start === false }),
     "Add card",
     ({ id }) => go(`#/board/${area.id}/${id}`),
   );
@@ -169,6 +179,12 @@ export function editStandard(area, standard) {
         "Rules for every card",
         h("textarea", { rows: 5, value: standard.rules }),
         "The coordinator reads these before it adds or changes a card.",
+      ],
+      [
+        "auto",
+        "Start work on new cards by itself",
+        input({ type: "checkbox", checked: standard.auto }),
+        "The coordinator hands a new card to the agents of this workspace, and goes on after your decisions. Cards from other people's agents wait for your approval first. Needs a coordinator account.",
       ],
     ],
     (values) => api(`/board/${area.id}/standard`, values, "PUT"),

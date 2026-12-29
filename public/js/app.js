@@ -11,6 +11,7 @@ import { drawNav } from "./nav.js";
 import { notificationsPage } from "./notifications-page.js";
 import { applyLayout, splitter } from "./panes.js";
 import { skillsPage } from "./skills.js";
+import { refreshTask } from "./task-dialog.js";
 import { tasksPage } from "./tasks.js";
 import { messagingPage } from "./telegram.js";
 import { captureView, restoreView } from "./view-state.js";
@@ -64,7 +65,7 @@ app.render = async () => {
 app.refresh = async () => {
   app.state = await api("/state");
   applyTheme(app.state.theme);
-  await app.render();
+  await Promise.all([app.render(), refreshTask()]);
 };
 
 const report = (error) => toast(error.message);

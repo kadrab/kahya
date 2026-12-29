@@ -7,9 +7,22 @@ import { checkModel } from "./task-service.js";
 const PREFIX = "thread:";
 const TITLE_LENGTH = 120;
 
-/** The name the coordinator's memory and the stored messages of a chat go by. */
-export const conversationOf = (thread) =>
-  thread.channel_id ? `telegram:${thread.channel_id}` : `${PREFIX}${thread.id}`;
+/**
+ * The name the coordinator's memory and the stored messages of a chat go by. A chat about a card
+ * shares it with what the coordinator does for that card, so it knows the work it is asked about.
+ */
+export const conversationOf = ({ id, channel_id: channel, card_id: card }) => {
+  if (channel) return `telegram:${channel}`;
+  return card ? `card:${card}` : `${PREFIX}${id}`;
+};
+
+export const workOf = ({ work_account_id: account, work_model: model }) => (account ? { account, model } : null);
+
+/** Who the user chose, in the words of the coordinator's rules. */
+export function workerOf({ work_account_id: id, work_model: model }) {
+  if (!id) return "";
+  return `account "${id}"${model ? `, model "${model}"` : ""}`;
+}
 
 /**
  * The chats: every conversation is one, with the tasks it led to under it. A chat takes the
@@ -17,7 +30,8 @@ export const conversationOf = (thread) =>
  * there, which the database also holds it to; nothing said in it can start work elsewhere.
  *
  * A chat is of one of three kinds: with the coordinator, with one account directly (it then stands
- * for a single task), or a Telegram chat the coordinator follows.
+ * for a single task), or a Telegram chat the coordinator follows. One with the coordinator can be about
+ * a single card (`card_id`, see `CardChats`).
  */
 export class ThreadService {
   #store;
@@ -194,6 +208,12 @@ export class ThreadService {
     return this.#store.ofChannel(channelId) || null;
   }
 
+  /** What a followed chat adds to its limits: where its tasks go, and what the user chose for it. */
+  ofFollowed(channelId) {
+    const thread = this.#store.ofChannel(channelId);
+    return thread ? { threadId: thread.id, model: thread.model, work: workOf(thread) } : { threadId: null };
+  }
+
   /**
    * The limits of the conversation of a chat with the coordinator, or null when the chat is gone.
    * @returns {import("./coordinator.js").Outside|null}
@@ -209,9 +229,9 @@ export class ThreadService {
       threadId: thread.id,
       binds: !workspace,
       model: thread.model,
-      work: thread.work_account_id ? { account: thread.work_account_id, model: thread.work_model } : null,
+      work: workOf(thread),
       project: project && { id: project.id, only: false },
-      brief: chatBrief({ workspace: workspace?.name, project: project?.name, worker: this.#workerOf(thread) }),
+      brief: chatBrief({ workspace: workspace?.name, project: project?.name, worker: workerOf(thread) }),
     };
   }
 
@@ -219,11 +239,6 @@ export class ThreadService {
   #projectOf({ project_id: id }) {
     const project = id ? this.#registry.project(id) : null;
     return project?.removed_at ? null : project;
-  }
-
-  #workerOf({ work_account_id: id, work_model: model }) {
-    if (!id) return "";
-    return `account "${id}"${model ? `, model "${model}"` : ""}`;
   }
 
   /** A new task goes under its chat. One that came without a chat, from a board or a CLI, gets a chat of its own. */

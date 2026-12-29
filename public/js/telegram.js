@@ -124,6 +124,17 @@ export async function messagingPanel(view) {
   );
 }
 
+/**
+ * What was written in a followed chat, with what the user and the coordinator say to each other about
+ * it. `between` draws the latter the way every chat with the coordinator shows it.
+ */
+export async function followedChat(channelId, between) {
+  const chat = await api("/telegram/" + channelId).catch((error) => ({ error: error.message }));
+  if (chat.error) return h("p.bad", {}, chat.error);
+  if (!chat.messages.length) return h("p.mute", {}, "Nothing was written since the chat was connected.");
+  return thread(chat, between);
+}
+
 function connection({ connection: state, listening }) {
   if (!state) return h("span.status.idle", {}, "Connecting");
   if (!state.ok) return h("span.status.bad", {}, state.error);
@@ -269,7 +280,7 @@ function dayOf(at) {
  * The chat as a messenger shows it: a line per day, and what one sender wrote in a row under one
  * name. A run also ends when the sender's level changes, because the level is shown once per run.
  */
-function thread(chat) {
+function thread(chat, between = note) {
   const tints = tintsOf(chat.people);
   const kinds = new Map(chat.people.map((person) => [person.sender_key, KINDS[person.kind]]));
   const posts = new Map(chat.messages.filter((m) => m.kind === "message").map((m) => [m.message_id, m]));
@@ -285,7 +296,7 @@ function thread(chat) {
     }
     if (m.kind === "note") {
       run = null;
-      rows.push(note(m));
+      rows.push(between(m));
       continue;
     }
     const key = [m.direction, m.sender_key, m.level].join("\n");
@@ -339,13 +350,17 @@ const quote = (post, tints) =>
     h("span", {}, post.text),
   );
 
-/** What the coordinator told the user; it was not posted in the chat. */
+/** What the coordinator and the user said to each other; it was not posted in the chat. */
 function note(m) {
   if (m.direction === "divider") return h(".msg.divider", {}, m.text);
   return h(
     `.msg.aside${m.direction === "error" ? ".error" : ""}`,
     {},
-    h("span.who", {}, `Coordinator, to you only, ${time(m.at)}`),
+    h(
+      "span.who",
+      {},
+      `${m.direction === "user" ? "You, to the coordinator" : "Coordinator, to you"} only, ${time(m.at)}`,
+    ),
     markdown(m.text),
   );
 }

@@ -1,6 +1,5 @@
-import { $ } from "./lib.js";
 import { notifyFinished } from "./notifications.js";
-import { eventLine } from "./run.js";
+import { atEnd, eventLine } from "./steps.js";
 
 const RECONNECT_MS = 2000;
 
@@ -20,12 +19,13 @@ export function connectLive(onChange) {
     }, RECONNECT_MS);
 }
 
+/** One turn can be shown twice, for example beside a chat and in it. */
 function appendOutput(event) {
-  const output = $(`pre[data-turn="${event.turn}"]`);
-  if (!output) return;
-  const tail = Number(output.dataset.tail); // a tile on the Agents page only shows the latest lines
-  const atEnd = tail || output.scrollHeight - output.scrollTop - output.clientHeight < 40;
-  output.append(eventLine(event));
-  while (tail && output.childElementCount > tail) output.firstElementChild.remove();
-  if (atEnd) output.scrollTop = output.scrollHeight;
+  document.querySelectorAll(`pre[data-turn="${event.turn}"]`).forEach((output) => {
+    const tail = Number(output.dataset.tail); // some places only show the latest steps
+    const follows = atEnd(output);
+    output.append(eventLine(event));
+    while (tail && output.childElementCount > tail) output.firstElementChild.remove();
+    if (follows) output.scrollTop = output.scrollHeight;
+  });
 }

@@ -35,11 +35,12 @@ The title says what changes, in a few words.
 Before work starts, the card says when it is done.
 What only the owner can settle goes to "Needs your decision" with one precise question.`;
 
-/** What a workspace starts with; the owner changes it per workspace. */
+/** What a workspace starts with; the owner changes it per workspace. `auto`: work on a new card starts by itself. */
 export const defaultStandard = () => ({
   stages: { ...STAGE_NAMES },
   types: TYPES.map((type) => ({ ...type })),
   rules: RULES,
+  auto: true,
 });
 
 /** A saved standard may be older than a stage or field that was added since. */
@@ -49,7 +50,7 @@ export const withDefaults = (saved) => {
 };
 
 /** The standard in the form it is stored, or a UserError that says what is wrong with it. */
-export function checkStandard({ stages = {}, types = [], rules = "" } = {}) {
+export function checkStandard({ stages = {}, types = [], rules = "", auto = true } = {}) {
   if (!Array.isArray(types) || !types.length) throw new UserError("A board needs at least one card type");
   if (types.length > MAX_TYPES) throw new UserError(`A board can have ${MAX_TYPES} card types at most`);
   const checked = types.map(checkType);
@@ -61,6 +62,7 @@ export function checkStandard({ stages = {}, types = [], rules = "" } = {}) {
     rules: String(rules ?? "")
       .trim()
       .slice(0, TEXT_LENGTH),
+    auto: !!auto,
   };
 }
 

@@ -16,6 +16,7 @@ import {
   projectsIn,
 } from "./lib.js";
 import { folderField } from "./folder-field.js";
+import { layoutOption, setLayoutOption } from "./panes.js";
 
 const dlg = $("#dlg");
 export const input = (p = {}) => h("input", p);
@@ -69,6 +70,22 @@ export function form(title, fields, submit, ok = "Save", after) {
     ),
   );
   dlg.showModal();
+}
+
+/** Lets the user resize the open dialog by its corner, and opens it at that size next time. */
+export function resizable(optionName) {
+  dlg.className = "resizable";
+  Object.assign(dlg.style, layoutOption(optionName));
+  dlg.addEventListener(
+    "close",
+    () => {
+      const { width, height } = dlg.style;
+      if (width || height) setLayoutOption(optionName, { width, height });
+      // Every dialog shares this element, so the size must not reach the next one.
+      dlg.removeAttribute("style");
+    },
+    { once: true },
+  );
 }
 
 export const newWorkspace = () =>
@@ -366,33 +383,6 @@ export const newEngine = () =>
     "Add CLI",
     () => toast("CLI added. You can now choose it when adding an account."),
   );
-
-export function editSkill(s) {
-  const scopes = [
-    ["shared", "All workspaces"],
-    ...app.state.workspaces.filter((w) => w.id !== COORD).map((w) => [w.id, "Only " + w.name]),
-  ];
-  form(
-    s ? s.name : "New skill",
-    [
-      ["scope", "Scope", select(scopes, s?.scope, { disabled: !!s })],
-      [
-        "name",
-        "Name",
-        input({ value: s?.name || "", readonly: !!s, required: true, placeholder: "database-migration" }),
-        !s && "Lowercase letters, digits and hyphens.",
-      ],
-      [
-        "description",
-        "When should it be used?",
-        input({ value: s?.description || "", required: true }),
-        "Automatic selection uses this.",
-      ],
-      ["body", "Instructions", h("textarea", { rows: 10, value: s ? s.text.replace(/^---[\s\S]*?---\s*/, "") : "" })],
-    ],
-    (v) => api("/skills", v),
-  );
-}
 
 export function terminal(a, mode) {
   const login = mode === "login",

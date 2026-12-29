@@ -94,7 +94,7 @@ export class TaskRunner {
     const changed = await this.#countChanges(task, outcome);
     const structured = outcome.structuredReport && formatReport(outcome.structuredReport);
     const report = structured || extractReport(outcome.output, outcome.status === "done");
-    const verdict = outcome.check?.status === "failed" ? "check_failed" : reportVerdict(report);
+    const verdict = verdictOf(outcome, report);
     this.#tasks.finishTurn(turn, { ...outcome, report, verdict, changed });
     this.#nameAfterFirstTurn(task, report);
 
@@ -135,4 +135,11 @@ export class TaskRunner {
     this.#bus.emit("task-finished", { task: this.#tasks.find(taskId), turn: this.#tasks.lastTurn(taskId) });
     this.#bus.emit("change", { what: "tasks", id: taskId });
   }
+}
+
+/** What Kahya found itself outranks what the agent says; what a guardian left open comes last. */
+function verdictOf({ check, guardians = [] }, report) {
+  if (check?.status === "failed") return "check_failed";
+  const unsettled = guardians.some(({ status }) => status === "open" || status === "failed");
+  return reportVerdict(report) || (unsettled ? "guardian_open" : "");
 }

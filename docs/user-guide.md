@@ -1,6 +1,6 @@
 # User guide
 
-This guide walks through Kahya as you use it, screen by screen. The screenshots show a demo with two workspaces, _Shop_ and _Blog_, and two accounts named _Agent A_ and _Agent B_.
+This guide walks through Kahya as you use it, screen by screen. The screenshots show a demo with two workspaces, _Shop_ and _Blog_, and three accounts named _Agent A_, _Agent B_ and _Agent C_.
 
 - [First start](#first-start)
 - [Starting a chat](#starting-a-chat)
@@ -63,15 +63,15 @@ A task that is running can be stopped, not written to. Once it has ended, **Cont
 
 The panel is empty until you open something with the plus. Each thing opens as a tab that you close again, and several can be open at once. The two buttons on the right let the panel use the whole window, or hide it.
 
-**Background tasks** lists what runs, what waits behind it, what needs your approval and what ended, and also the processes an agent left running in its container, such as a dev server, each with a stop button. A task opens as a chat of its own in a new tab:
+**Background tasks** lists what runs, what waits behind it, what needs your approval and what ended, one line each. A line opens to a console with what the agent writes and does, live; a running task is open from the start. Processes an agent left running in its container, such as a dev server, are listed as well, each with a stop button. **Open** shows a task as a chat of its own in a new tab:
 
 ![The chat of one task: what it was asked, the report and a follow-up](screenshots/run.jpg)
 
-**Changes** shows the diff of a task. Nothing reaches your project until you choose **Apply to project**. **Review with** has another account of the workspace look at the changes first; **Dismiss** takes the task off the approval list and keeps the changes; after applying, **Undo** takes them out again unless the same lines were edited since.
+**Changes** shows the diff of a task. A Markdown file also has **Preview**: the new file as a page, with what is new or changed marked and a note where lines were removed. HTML in it is shown as text and pictures are only named, so nothing in the file stays hidden from you or is loaded. Nothing reaches your project until you choose **Apply to project**. **Review with** has another account of the workspace look at the changes first; **Dismiss** takes the task off the approval list and keeps the changes; after applying, **Undo** takes them out again unless the same lines were edited since.
 
 ![The changes of a task, with review, dismiss and apply](screenshots/changes.jpg)
 
-**Files** shows the copy the task works in, as a tree. Changed files are marked, and a file opens below the tree. It is for reading; the copy is not changed from here.
+**Files** shows the copy the task works in, as a tree. Changed files are marked, and the file you pick opens beside it; in a narrow panel it takes the place of the list, and the button at the top brings the list back. Markdown files open as a page, with **Source** for the text itself, and a link to another file of the copy opens that file. It is for reading; the copy is not changed from here.
 
 ![The files of a task's copy](screenshots/files.jpg)
 
@@ -83,16 +83,20 @@ Files, Terminal and Changes belong to one task. When a chat has several, choose 
 
 ## Tasks: what waits for you
 
-The number next to **Tasks** in the menu is everything that waits for you. The page has four lists, and **Given** shows what you already settled.
+The number next to **Tasks** in the menu is everything that waits for you. Everything is in one list; the buttons above it show one kind at a time, and **Settled** shows what you already dealt with.
 
 ![Tasks: decisions with a suggested answer, a job to do by hand and changes to approve](screenshots/tasks.jpg)
 
-- **Decisions.** A question that only you can answer, with the answer the asker suggests. **Approve the suggestion** takes it as it is; or write your own and choose **Save what I wrote**. The answer goes back to the chat that asked, and the work goes on from there. Questions on urgent and high cards are listed first, as _Blocks other work_.
+- **Decisions.** A question that only you can answer, with the answer the asker suggests. **Approve the suggestion** takes it as it is; or write your own and choose **Save what I wrote**. The answer goes back to the chat that asked, and the work goes on from there. Questions on urgent and high cards are marked _Blocks other work_.
 - **To do by hand.** Work only a person can do: a key on a server, an account to create. The steps are written out. Choose **Done** when it is done, or **I cannot do this** with a note.
-- **Changes to approve.** Tasks whose changes are not in your project yet.
+- **Changes to approve.** Tasks whose changes are not in your project yet, with a short summary. **Review** opens the task over the page: what the agent reports, every changed line with the files listed beside it, and **Apply to project**, **Dismiss**, a review by another account and **Ask for changes in the chat** below. That leads to the chat the task came from, where you tell the coordinator what should be different. Close it and you are back in the list. A task opens the same way from a card, from Agents and from Notifications.
 - **Access requests.** Agents of other people that ask for a board; see [below](#other-peoples-agents-on-a-board).
 
 Every item names the workspace and the chat it came from, and links to it.
+
+**Review** opens a task like this, here with the preview of a Markdown file:
+
+![Reviewing a task over the page, with what changed marked](screenshots/review.jpg)
 
 ## The board
 
@@ -102,6 +106,7 @@ Each workspace has a board. A card is one thing to follow: a request, a failure 
 
 - **Lanes.** Inbox, Needs your decision, Ready, In progress, To review and Done. Drag a card, or let it move: it goes to _In progress_ when a task starts for it, to _To review_ when a result waits for you, and to _Done_ when you apply the changes. A task that failed brings its card to _Needs your decision_.
 - **Card standard.** Each board has card types with a template each, the names of its lanes and a few rules. Change them per workspace under **Card standard**. A new card starts from the template of its type, and the coordinator fills in the same one.
+- **Work starts by itself.** With a coordinator account, a card you add goes straight to the coordinator: it splits the work among the agents of that workspace, or asks you when something has to be decided first. If no work starts, the card comes back to _Needs your decision_ with the reason. Untick **Start the work now** to only keep a card, or turn it off for the whole board under **Card standard**. Applying the changes stays with you.
 - **Add card** adds one yourself; **Add project** adds a folder to the workspace from here.
 
 A card opens beside the board:
@@ -110,6 +115,7 @@ A card opens beside the board:
 
 - A card that waits for you shows the question and the suggested answer. **Decide** moves it on, **Decide and assign** hands it to an account right away, **Drop the card** takes it off the board. Nobody but you can move such a card.
 - **Assign to an agent** starts a task for the card on an account of its workspace, with the card and your decisions as the request or with instructions of your own.
+- **Where it came from** names the chat a card came out of and holds the original request, so you can read it without leaving the board. The agent gets a brief that the coordinator wrote from it, not the message itself.
 - **Activity** keeps what was asked, decided and noted on the card. You can comment there, and pin the card to the menu from the three dots.
 
 ## The menu
@@ -139,7 +145,10 @@ The **Messaging** tab in the panel shows the chats of the workspace you are talk
 - Every message is kept, also those of people you ignore.
 - Per person you decide: **Ignored** is kept and never shown to the coordinator, **Heard** is read and may be answered, **Can ask for work** may also have tasks started. The choice for someone who writes for the first time does not change the people who already wrote; **Settings** lists them by name.
 - **Settings** hold the limits: whether the coordinator listens at all, whether it may write in the chat, and how many task runs a day the chat can start.
-- What a chat asks for becomes cards on the board of its workspace, and a decision you give on such a card goes back to that chat.
+- What a chat asks for becomes cards on the board of its workspace; a task that starts from a chat always has one. A decision you give on such a card goes back to that chat.
+- Each piece of work that is asked for there opens **a chat of its own** under the Telegram chat in the menu. In it you talk with the coordinator about that work: say what you do not like, and it has the right agent correct it. The panel beside it shows what the coordinator and the agents say to each other. Nothing you write there goes to Telegram, the results of what you ask there come back there, and it does not count towards the task runs a day. A card of the board gets such a chat as well once work on it starts.
+
+![A chat about one piece of work; the panel shows what the coordinator and the agent say to each other](screenshots/work-chat.jpg)
 
 ## Other people's agents on a board
 
@@ -151,12 +160,19 @@ Someone else's agent can read a board of yours, or also write on it, once you al
 
 ![An agent of someone else asks for a board](screenshots/requests.jpg)
 
-Their agent then works with the board through short scripts (`kahya api` prints what it can call, `kahya run` runs a script). A guest can add cards, change and comment on them, and put a question to you. It cannot start work, see tasks, reports, files or chats, answer a decision, or finish a card. **Connections** lists the guests, and **Revoke** ends one at once.
+Their agent then works with the board through short scripts (`kahya api` prints what it can call, `kahya run` runs a script). A guest can add cards, change and comment on them, and put a question to you. When work starts by itself on that board, a card from a guest first asks for your approval under **Tasks**. It cannot start work, see tasks, reports, files or chats, answer a decision, or finish a card. **Connections** lists the guests, and **Revoke** ends one at once.
 
 ## Agents, skills and your own CLI
 
-- **Agents** shows one tile per account: the task it runs, for how long, its latest output as it is written and the tasks waiting behind it. Stop one task, remove one from a queue, or stop everything.
-- **Skills** are reusable instructions. Kahya picks the ones that fit a request; you can edit them or add your own.
+![Agents: a console of what every account writes and does](screenshots/agents.jpg)
+
+- **Agents** shows one tile per account: the task it runs, for how long, a console with what it writes and does as it happens, and the tasks waiting behind it. Stop one task, remove one from a queue, or stop everything.
+- **Skills and guardians** has a tab for each, with what every one does, when it runs and a search.
+  - **Skills** are reusable instructions. Kahya picks the ones that fit a request; you can edit them or add your own.
+  - **Guardians** are rules that Kahya checks after the work is done. Choose the work a guardian watches, such as **Interface** or **Backend**, and write its rules. From then on it runs after every task that changed files of that kind, fixes what breaks a rule and reports under the task. A task on which a guardian left something open says so in its status. Each guardian is an extra run on the account that did the work.
+  - **Add from a zip** adds a folder with a `SKILL.md`, together with its scripts, references and assets, as a skill or as a guardian. Scripts can open pages in the Chromium of the agent image. If one with the same name exists, Kahya asks before it replaces it.
+  - Leave **What does it do?** empty and Kahya has it written from the instructions: by an account of the workspace, or by the coordinator's account when it applies to all workspaces. Without one, the first sentence of the instructions is shown.
+  - Drag the corner of the editor to make it larger; it opens at that size next time.
 - **Connections** lets a CLI of your own, such as Claude Code or Codex in your terminal, act as the coordinator. It hands out tasks and reads reports through Kahya; see [scripting.md](scripting.md).
 - **Notifications** in the menu lists the tasks that ended and what waits for you, and counts what is new since you last looked. **Notify me** on that page also shows a notification of your computer when a task ends while the page is in the background.
 

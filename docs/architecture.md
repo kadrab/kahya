@@ -53,7 +53,7 @@ The server runs directly on your computer and uses Node.js, Fastify, dockerode, 
 2. The task is queued. Each account runs one task at a time.
 3. `ProjectCopy` copies the project, including uncommitted changes, into the account's work folder.
 4. The chosen skills are installed in the container and named in the request, a profile such as research adds its instructions, and the CLI starts.
-5. The adapter turns the output into common events, which are stored and streamed to the UI.
+5. The adapter turns the output into common events, which are stored and streamed to the UI. When files changed, the guardians of their area run next, then the check command of the project.
 6. The report is read and the diff is counted. The report's Title line becomes the name of the task. Claude Code returns the report as fields that follow a schema; for other CLIs, and as a fallback, it is a labelled block at the end of the reply.
 7. The user applies or dismisses the changes. Applying patches the original folder and does not commit.
 
@@ -194,7 +194,7 @@ A connection can cover all workspaces or just one. A connection to all workspace
 
 It runs in a container without project folders and can only use the MCP tools, only while it is replying. A reply triggered by a report can start work in that report's workspace only.
 
-Because such work leads to new reports, a chain could go on without the user. Every turn therefore stores the chat message it goes back to (`turns.request_id`). One reply can start 8 tasks and one message 20 runs in total, counted in the database, so a restart does not reset it. After that the coordinator has to ask the user.
+Because such work leads to new reports, a chain could go on without the user. Every turn therefore stores the chat message it goes back to (`turns.request_id`). One reply can start 8 tasks and one message 20 runs in total, counted in the database, so a restart does not reset it. A card made in such a turn keeps the same message (`board_cards.request_id`): the agent works from the brief the coordinator wrote, and `CardOrigin` shows the owner the original next to it. After that the coordinator has to ask the user.
 
 ### Tools
 
@@ -252,6 +252,8 @@ sequenceDiagram
 - **A conversation of its own.** Each chat has its own session of the coordinator's CLI and its own rows in `chat` (`conversation`). What the user said in the UI, or what another workspace reported, is therefore not in the memory that answers the chat. Reports of work the chat started return to that conversation through `turns.request_id`.
 - **Who may start work.** Messages that arrive while the coordinator is busy are answered in one reply. That reply can start tasks only if one of them came from a sender with `command`; otherwise its budget is zero. On top of the limits of every reply, a chat has a number of task runs per 24 hours, counted in the database.
 - **Writing in the chat.** `reply_in_channel` exists only in a reply to a chat and posts only there, at most three times per reply, and not at all when the user turned replies off (`Caller.authorizePost`). The final text of such a reply is not posted; it is a note for the user. The user can also write in the chat, as the bot.
+- **Work gets a chat of its own.** A task for a card from a followed chat or from the board is listed in a chat about that card (`threads.card_id`, `CardChats`), which stands under the followed chat (`parent_id`). It shares the conversation `card:<id>` with what the coordinator does for the card. A reply there has no `channelId`, so the tool for writing in Telegram does not exist in it and `authorizePost` refuses. When the user writes, `cardChatBrief` hands over what is known of the work as data: the card, the original request, its tasks and the last reply. What the coordinator notes for the user in the followed chat is stored in the chat of the work it is about (`placeOfNote`); an answer to the user is not noted on the card, which guests can read.
+- **The user's own words.** They follow a `[USER]` line, also in the followed chat itself, and are stored in `chat` with the role `user`. The workspace limit stays; the daily number does not apply, because the request is the user's (`Coordinator`, by the role of the message in `turns.request_id`). Such marks are taken out of what people write in Telegram (`channel-message.js`). A message can name a task of the same chat; any other is refused.
 - **The token.** It is checked with Telegram when the chat is connected, kept in `~/.kahya/telegram/<id>.token` with mode 0600, never in the database or an answer of the API, and deleted when the chat is disconnected.
 
 The rules of a chat are put in front of every turn rather than into the system prompt, so they hold for every CLI. They are still a prompt: what a sender with `listen` writes is in the same memory as a later request from someone with `command`. What code guarantees is the rest: the workspace, who can trigger a reply that starts work, how much, and where the coordinator can write. Applying changes stays with the user in the UI.
@@ -289,7 +291,9 @@ sequenceDiagram
 - **The standard.** Per workspace: the names of the six lanes, the card types with a template each, and rules in plain text (`board_standards`, one JSON document). A workspace without one gets the default. `get_board` returns it with the cards, which is how a coordinator learns the form a card should have. A type keeps its id when it is renamed.
 - **Who may do what** is asked through the `Caller` contract. `canSee` decides whose board a caller reads and writes, so a reply to a Telegram chat only reaches the board of the chat's workspace. `authorizeCard` limits one reply of the built-in coordinator to twelve changes. `decides` is true for the user alone: only the user answers a card in `decision`, moves it out of there, sets `doing`, `review` or `done` by hand, archives a card or changes the standard. Everyone else can put a card in `inbox` or `ready`, edit it, comment and ask.
 - **Work for a card.** `BoardService.start` dispatches through `TaskService`, so every limit of a task applies, and it refuses a workspace other than the card's. The link is a row in `board_card_tasks` whose two composite foreign keys make the database refuse a card and a task of different workspaces.
-- **Decisions.** `ask_owner` stores the question on the card and as a note. The user's answer is a note of kind `decision`; `card-decided` is announced, and `TelegramBridge` hands it to the coordinator in the conversation of the chat the card came from, as an `<owner_decision>` block that may start work. The same words are stripped from what people write in the chat, so nobody there can write such a block. A card from elsewhere keeps the decision as a note, and it becomes part of the request when the card is assigned.
+- **Decisions.** `ask_owner` stores the question on the card and as a note. The user's answer is a note of kind `decision`; `card-decided` is announced, and `TelegramBridge` hands it to the coordinator in the conversation of the chat the card came from, as an `<owner_decision>` block that may start work. The same words are stripped from what people write in the chat, so nobody there can write such a block. For a card without a chat `BoardFlow` passes it on, unless the owner assigns the card themselves.
+- **Work starts by itself.** `BoardFlow` listens to `card-added`. A card the owner adds is handed to the coordinator in a conversation of its own (`card:<id>`), bound to the card's workspace and project; the limits of one request apply. If the reply leaves the card in `inbox` or `ready`, Kahya asks the owner, with what the coordinator said as the reason, once until the owner answered and always after an error. A card of a guest is not handed over: Kahya asks for approval first, and an answer to a question the guest wrote does not count as one. Cards of the coordinator and of the user's CLI are left to them. The switch is `auto` in the board's standard, on by default.
+- **Work from a chat has a card.** `BoardService.dispatch` gives a task that a Telegram chat asked for a card when the coordinator names none, and a task from a reply about a card belongs to that card.
 - **Notes** are only added. They hold what was said about a card and what happened to it.
 
 | Layer      | File                  | Job                                                           |
@@ -298,6 +302,7 @@ sequenceDiagram
 | `services` | `board-standard.js`   | The stages, the default standard and what a valid one is      |
 | `services` | `board-service.js`    | Rules for reading and changing cards, deciding, starting work |
 | `services` | `board-progress.js`   | Moves cards as their tasks change                             |
+| `services` | `board-flow.js`       | Hands new cards and decisions to the coordinator              |
 | `tools`    | `board.js`            | The board tools of a coordinator                              |
 | `public`   | `board.js`, `card.js` | The lanes and the open card; `board-dialogs.js` for the forms |
 
@@ -309,7 +314,7 @@ Every conversation is a chat (`threads`), with the tasks it led to under it (`ta
 - **Moving.** A chat that led to nothing can go to another workspace (`ChatService.move`). The coordinator's session for it is dropped then, so what it read in one workspace is not in the memory that works in the next. Archiving hides a chat; deleting removes its messages and session and leaves its tasks without a chat.
 - **Models.** `threads.model` is what the coordinator answers with. `threads.work_account_id` and `work_model` are the user's choice of who works; they travel in the `CoordinatorTurn` and outrank what the coordinator passes to `dispatch`. `tasks.model` keeps the model of a task for its follow-ups.
 - **A memory per chat.** The coordinator keeps one CLI session per conversation (`thread:<id>`, `telegram:<id>`), so what was said in one chat is not in the memory that answers another. The rules of a chat (`chatBrief`) go in front of every turn, and a `[USER]` line keeps them apart from what the user wrote.
-- **Tasks find their chat.** A task started by a reply carries the chat of that reply. One that comes without a chat, from the board or from a CLI of the user, gets a chat of its own, and a review joins the chat of what it reviews (`ThreadService`, on `task-queued`).
+- **Tasks find their chat.** A task started by a reply carries the chat of that reply. One for a card goes to the chat about that card, unless it was started in a chat of the user. One that comes without either, from a CLI of the user or without a coordinator, gets a chat with its account, and a review joins the chat of what it reviews (`ThreadService`, on `task-queued`).
 - **Answers go back.** A decision on a card and a job done by hand are handed to the coordinator in the chat they came from, as `<owner_decision>` and `<owner_done>` blocks (`ChatService`); for a Telegram chat the bridge does it, with that chat's limits.
 - **The update of an older database** turns the single chat there was into one chat, gives every Telegram chat one, and gives every other task a chat of its own.
 
@@ -359,9 +364,20 @@ The full design, with the path of a script, the sandbox, the limits, the permiss
 - **Search.** Every message gets a vector from the `Embedder`, in the background. A search joins two rankings by reciprocal rank fusion: words (SQLite FTS5, without accents, long words by their start) and meaning (cosine similarity over the vectors, read straight from the table). The default embedder is a multilingual sentence model running locally through transformers.js; without it `NgramEmbedder` compares letter groups, which needs nothing but knows no meaning.
 - **Who reads it.** The user reads everything. A coordinator reads a chat only if it can see the workspace and reports are shared there (`Caller.canReadChats`); chats with the built-in coordinator and Telegram chats are for the user alone.
 
-## Skills and profiles
+## Skills, guardians and profiles
 
 `SkillSelector` puts together the skills of a task from three sources: what the sender named, skills marked `kahya-auto` for this kind of task (`software-architecture` and `static-analysis` for every task in a project), and skills whose description or trigger words appear in the request. The marks live under `metadata` in a skill's front matter, which CLIs pass over.
+
+A guardian is a file of the same shape in `guardians/`. `GuardianRunner` runs after the agent and before the project's check command:
+
+1. `ProjectCopy.changedSinceGuarded` lists the files that changed since the guardians last finished, so a follow-up is only checked for what it changed, and work whose guardian was cut off is checked next time.
+2. `work-areas.js` tells the area of a file by its path. The words of the request do not matter. A guardian can name more folders.
+3. Each guardian with files in its area runs once, on the same account, in the same copy, with a fresh session. That it runs is decided in code and not by a prompt.
+4. Whether it changed something is read from the copy; that something is left open comes from its report. A guardian that fails does not undo the work, but the task shows it.
+
+Either kind can come as a zip (`InstructionService.add`): `zip-archive.js` unpacks it in memory and refuses paths that leave the archive, links and more than 30 MB; `instruction-pack.js` finds the one `SKILL.md` and what lies next to it. The whole folder is installed in the container: a skill with the others of the task, a guardian in their place while it works. The agent image has Playwright and Chromium for scripts that look at an interface, because a container may not reach the hosts a browser is downloaded from.
+
+`InstructionService` saves both kinds. A description that was left empty is written by `DescriptionWriter` in the background: by an account of the workspace the item belongs to, or for shared items by the coordinator's account, between two of its replies, when Kahya's tools are closed to it.
 
 A profile (`agent-profiles.js`) is a predefined agent: instructions that are written into the request, so that every CLI receives them, and a few facts such as whether it needs a project. `research` is the first one.
 
@@ -384,7 +400,7 @@ Users can define a simple CLI in the UI. For full support, add an adapter in `sr
 - In a group, Telegram decides what a bot sees: all messages only without privacy mode or as an administrator, and those of other bots only in some cases (bot-to-bot communication, since Bot API 10.0). A channel delivers every post.
 - A bot that is connected for the first time delivers what was written in the last 24 hours, as if it were new.
 - The coordinator answers one conversation at a time, so a busy chat delays the user's own chat with it.
-- A decision on a card reaches the coordinator only for a card that came out of a Telegram chat, and only while a coordinator account exists; like every waiting message it is lost when the server stops first. It stays on the card.
+- A new card or a decision on one reaches the coordinator only while a coordinator account exists; like every waiting message it is lost when the server stops first. The card and the decision stay on the board, and the card can be assigned by hand.
 - A board has no order of its own inside a lane (cards are sorted by priority, then by the latest change), no due dates and no lanes beyond the six. Cards do not appear in the audit log, except a decision that is passed to a chat.
 - Whether a coordinator keeps the board up to date is a matter of its prompt. What code guarantees is which board it can reach, that it cannot settle a decision or finish a card, and where a card's work runs.
 - Its message queue is in memory, so undelivered reports are lost on restart. Tasks are not.
@@ -393,6 +409,8 @@ Users can define a simple CLI in the UI. For full support, add an adapter in `sr
 - Old copies and idle containers are not cleaned up, and a workspace cannot be deleted in the UI. Deleting an account is the way to remove its container, its login and its copies.
 - The search by meaning compares a query with every stored vector. That takes milliseconds for tens of thousands of messages; far beyond that it needs an index.
 - The audit log has no retention setting, and what an agent says outside a code block is kept even if it quotes code.
+- The area of a file is guessed from its path. A project with unusual folders has to name them in the guardian.
+- What a guardian wrote is kept with the task but not in the audit log.
 - Skills are matched by words, in English and Turkish. A request in another language only gets the skills that belong to every task of its kind.
 - Installing as an app is only implemented for macOS.
 - Whether a CLI runs `kahya run` with a script on standard input without asking depends on how it matches the skill's `allowed-tools` line. That has not been confirmed for every CLI.

@@ -9,6 +9,7 @@ import { copyProject, hasCommits, projectIdentity, withoutInheritedIgnores } fro
 const BASE_FILE = "kahya-base";
 const APPLIED_FILE = "kahya-applied";
 const APPLIED_PATCH = "kahya-applied.patch";
+const GUARDED_FILE = "kahya-guarded"; // the state the guardians last finished with
 const DIFF = ["diff", "--no-ext-diff", "--no-textconv", "--no-renames"];
 
 /**
@@ -76,6 +77,23 @@ export class ProjectCopy {
       this.#trusted([...DIFF, "--numstat", "-z", base, tree]),
     ]);
     return { tree, patch, files: parseNumstat(stat.toString()) };
+  }
+
+  /**
+   * The files that are different from when the guardians last finished, or from the start. A turn that
+   * was cut off left its changes unguarded, so they are in here until someone looked at them.
+   */
+  async changedSinceGuarded() {
+    const { tree, files } = await this.diff();
+    const guarded = this.#stateFile(GUARDED_FILE);
+    if (!tree || !fs.existsSync(guarded)) return files.map(({ file }) => file);
+    const since = await this.#trusted([...DIFF, "--name-only", "-z", fs.readFileSync(guarded, "utf8"), tree]);
+    return splitNul(since);
+  }
+
+  async markGuarded() {
+    const { tree } = await this.diff();
+    if (tree) fs.writeFileSync(this.#stateFile(GUARDED_FILE), tree);
   }
 
   /** Applies the changes the user reviewed. If the copy is no longer in that state, nothing is applied. */

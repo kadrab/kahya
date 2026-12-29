@@ -44,12 +44,13 @@ export class ChatService {
 
   /**
    * A message from the user. Without `thread` it opens a chat: with the coordinator when `who` says
-   * so, otherwise with the account named there, or the workspace's default one.
+   * so, otherwise with the account named there, or the workspace's default one. `task`: the task of
+   * the chat the message is about.
    */
-  send({ thread, text, workspace, project, who = COORDINATOR, profile, model }) {
+  send({ thread, task, text, workspace, project, who = COORDINATOR, profile, model }) {
     const words = String(text ?? "").trim();
     if (!words) throw new UserError("The message is empty");
-    if (thread) return this.#continue(this.#threads.get(thread), words);
+    if (thread) return this.#continue(this.#threads.get(thread), words, task);
     if (who === COORDINATOR) {
       const chat = this.#threads.create({ kind: COORDINATOR, title: nameFromPrompt(words), workspace, project });
       try {
@@ -73,8 +74,14 @@ export class ChatService {
       ...thread,
       messages: thread.kind === COORDINATOR ? this.#chat.recent(MESSAGES, conversation) : [],
       runs: this.#threads.runs(thread.id),
+      card: thread.card_id ? this.#cardOf(thread) : null,
       replying: this.#coordinator.currentConversation === conversation,
     };
+  }
+
+  /** The card this chat is about and the followed chat it came from, by name; what was written there stays there. */
+  #cardOf({ card_id: id, parent_id: parent }) {
+    return { id, from: parent ? this.#threads.get(parent).title : "" };
   }
 
   /**
@@ -107,11 +114,14 @@ export class ChatService {
     await this.#coordinator.stop(conversationOf(this.#threads.get(id)));
   }
 
-  #continue(thread, words) {
+  #continue(thread, words, about) {
     if (thread.archived_at) throw new UserError("This chat was archived");
-    if (thread.kind === "telegram") throw new UserError("Write in a Telegram chat on its own page");
-    if (thread.kind === COORDINATOR) {
-      this.#coordinator.ask(words, conversationOf(thread));
+    if (thread.kind !== "direct") {
+      const taskId = about ? Number(about) : null;
+      if (taskId && !this.#threads.runs(thread.id).some((run) => run.id === taskId))
+        throw new UserError("That task does not belong to this chat", 403);
+      // In a followed chat this is between the user and the coordinator; nothing of it is posted there.
+      this.#coordinator.ask(words, conversationOf(thread), taskId);
       this.#threads.touch(thread.id);
       return { thread: thread.id };
     }

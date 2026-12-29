@@ -1,5 +1,6 @@
-import { h, api, app, act, badge, time, wsOf, accOf, threadOf } from "./lib.js";
+import { h, api, app, act, badge, time, toast, wsOf, accOf, threadOf } from "./lib.js";
 import { notificationsOn, toggleNotifications } from "./notifications.js";
+import { openTask } from "./task-dialog.js";
 
 /** What was new when the page was opened stays marked until the user leaves it. */
 const fresh = new Set();
@@ -12,10 +13,17 @@ document.addEventListener("visibilitychange", () => {
 const placeOf = (item) =>
   [wsOf(item.workspace_id).name, item.thread_id && threadOf(item.thread_id)?.title].filter(Boolean).join(", ");
 
-const row = ({ href, title, note, mark, isNew }) =>
+/** Opens over the page; the address is still there for a new tab. */
+const inPlace = (id) => (event) => {
+  if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+  event.preventDefault();
+  openTask(id).catch((error) => toast(error.message));
+};
+
+const row = ({ href, task, title, note, mark, isNew }) =>
   h(
     `a.notice${isNew ? ".new" : ""}`,
-    { href },
+    { href, onclick: task && inPlace(task) },
     h("span.grow", {}, h("strong", {}, title), h("span.mute", {}, note)),
     mark,
   );
@@ -43,6 +51,7 @@ export async function notificationsPage() {
     ...inbox.jobs.map((job) => ({ href: "#/tasks", title: job.title, note: `To do by hand, ${placeOf(job)}` })),
     ...inbox.approvals.map((task) => ({
       href: `#/tasks/${task.id}`,
+      task: task.id,
       title: task.title,
       note: `Changes to approve, ${placeOf(task)}`,
     })),
@@ -58,6 +67,7 @@ export async function notificationsPage() {
       news.map((task) =>
         row({
           href: `#/tasks/${task.id}`,
+          task: task.id,
           title: task.title,
           note: [placeOf(task), accOf(task.account_id).name, time(task.updated_at)].filter(Boolean).join(", "),
           mark: badge(task),

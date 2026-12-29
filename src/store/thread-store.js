@@ -40,12 +40,42 @@ export class ThreadStore {
     return this.#db.get("SELECT * FROM threads WHERE channel_id=? AND archived_at IS NULL", channelId);
   }
 
-  add({ kind, title, workspaceId = null, projectId = null, channelId = null, originTaskId = null }) {
+  ofCard(cardId) {
+    return this.#db.get("SELECT * FROM threads WHERE card_id=?", cardId);
+  }
+
+  /** The chat about a card that a task belongs to, as a list of at most one. */
+  cardChatsOfTask(taskId) {
+    return this.#db.all(
+      "SELECT th.* FROM threads th JOIN tasks t ON t.thread_id = th.id WHERE t.id=? AND th.card_id IS NOT NULL",
+      taskId,
+    );
+  }
+
+  /** The chats about cards that one message to the coordinator led to work in. */
+  cardChatsOfRequest(requestId) {
+    return this.#db.all(
+      `SELECT DISTINCT th.* FROM threads th JOIN tasks t ON t.thread_id = th.id JOIN turns n ON n.task_id = t.id
+       WHERE n.request_id=? AND th.card_id IS NOT NULL`,
+      requestId,
+    );
+  }
+
+  add({
+    kind,
+    title,
+    workspaceId = null,
+    projectId = null,
+    channelId = null,
+    originTaskId = null,
+    cardId = null,
+    parentId = null,
+  }) {
     const now = Date.now();
     const { lastInsertRowid } = this.#db.run(
-      `INSERT INTO threads(kind,title,workspace_id,project_id,channel_id,origin_task_id,created_at,updated_at)
-       VALUES(?,?,?,?,?,?,?,?)`,
-      ...[kind, title, workspaceId, projectId, channelId, originTaskId, now, now],
+      `INSERT INTO threads(kind,title,workspace_id,project_id,channel_id,origin_task_id,card_id,parent_id,created_at,updated_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?)`,
+      ...[kind, title, workspaceId, projectId, channelId, originTaskId, cardId, parentId, now, now],
     );
     return Number(lastInsertRowid);
   }
@@ -88,10 +118,10 @@ export class ThreadStore {
     );
   }
 
-  /** Puts the chat somewhere else. Who works is chosen among the accounts of a workspace, so it does not come along. */
+  /** Puts the chat somewhere else, so no longer under the chat it came from. Who works is chosen among the accounts of a workspace, so it does not come along. */
   move(id, { workspaceId, projectId, folderId }) {
     this.#db.run(
-      `UPDATE threads SET project_id=?2, folder_id=?3,
+      `UPDATE threads SET project_id=?2, folder_id=?3, parent_id=NULL,
          work_account_id=iif(workspace_id IS ?1, work_account_id, NULL), work_model=iif(workspace_id IS ?1, work_model, ''),
          workspace_id=?1 WHERE id=?4`,
       { 1: workspaceId, 2: projectId, 3: folderId, 4: id },
@@ -103,6 +133,10 @@ export class ThreadStore {
     this.#db.transaction(() => {
       this.#db.run(
         "UPDATE turns SET request_id=NULL WHERE request_id IN (SELECT id FROM chat WHERE conversation=?)",
+        conversation,
+      );
+      this.#db.run(
+        "UPDATE board_cards SET request_id=NULL WHERE request_id IN (SELECT id FROM chat WHERE conversation=?)",
         conversation,
       );
       this.#db.run("DELETE FROM chat WHERE conversation=?", conversation);

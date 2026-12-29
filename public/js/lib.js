@@ -156,7 +156,12 @@ export const time = (t) =>
   new Date(t).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 export const num = (n) => Intl.NumberFormat("en", { notation: "compact" }).format(n);
 
-const VERDICTS = { check_failed: "Check failed", partial: "Partly done", not_completed: "Not completed" };
+const VERDICTS = {
+  check_failed: "Check failed",
+  partial: "Partly done",
+  not_completed: "Not completed",
+  guardian_open: "Guardian left something open",
+};
 const LIVE = ["queued", "running"];
 export const pending = (t) => !LIVE.includes(t.status) && t.changed > 0 && !t.applied_at && !t.closed_at;
 export function status(t) {

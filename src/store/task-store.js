@@ -7,6 +7,7 @@ const PENDING_APPROVAL =
 /** SQL condition for live tasks and those waiting for approval. */
 export const IS_OPEN = `(status IN ('queued','running') OR (${PENDING_APPROVAL}))`;
 const HOUR = 3_600_000;
+const asTurn = (row) => row && { ...row, guardians: JSON.parse(row.guardians) };
 
 /** The only access point for task, turn and event records. Contains no business rules. */
 export class TaskStore {
@@ -163,11 +164,11 @@ export class TaskStore {
 
   // --- turns
   queuedTurns() {
-    return this.#db.all("SELECT * FROM turns WHERE status='queued' ORDER BY id");
+    return this.#db.all("SELECT * FROM turns WHERE status='queued' ORDER BY id").map(asTurn);
   }
 
   turns(taskId) {
-    return this.#db.all("SELECT * FROM turns WHERE task_id=? ORDER BY id", taskId);
+    return this.#db.all("SELECT * FROM turns WHERE task_id=? ORDER BY id", taskId).map(asTurn);
   }
 
   turnCount(taskId) {
@@ -179,17 +180,17 @@ export class TaskStore {
     return this.#db.get("SELECT count(*) n FROM turns WHERE request_id=?", requestId).n;
   }
 
-  /** How many turns the messages of one conversation with the coordinator have led to since then. */
+  /** How many turns the people in a followed chat have led to since then. What the user asked for there is not theirs. */
   turnsForConversation(conversation, since) {
     return this.#db.get(
-      "SELECT count(*) n FROM turns t JOIN chat c ON c.id = t.request_id WHERE c.conversation=? AND t.created_at>=?",
+      "SELECT count(*) n FROM turns t JOIN chat c ON c.id = t.request_id WHERE c.conversation=? AND c.role<>'user' AND t.created_at>=?",
       conversation,
       since,
     ).n;
   }
 
   lastTurn(taskId) {
-    return this.#db.get("SELECT * FROM turns WHERE task_id=? ORDER BY id DESC LIMIT 1", taskId);
+    return asTurn(this.#db.get("SELECT * FROM turns WHERE task_id=? ORDER BY id DESC LIMIT 1", taskId));
   }
 
   startTurn(turn) {
@@ -202,13 +203,14 @@ export class TaskStore {
 
   finishTurn(turn, result) {
     const { status, output = "", report = "", error = "", tokensIn = 0, tokensOut = 0, changed = 0 } = result;
-    const { check = { status: "", output: "" }, verdict = "" } = result;
+    const { check = { status: "", output: "" }, guardians = [], verdict = "" } = result;
     this.#db.transaction(() => {
       const now = Date.now();
       this.#db.run(
         `UPDATE turns SET status=?, output=?, report=?, error=?, tokens_in=?, tokens_out=?,
-           check_status=?, check_output=?, ended_at=? WHERE id=?`,
-        ...[status, output, report, error, tokensIn, tokensOut, check.status, check.output, now, turn.id],
+           check_status=?, check_output=?, guardians=?, ended_at=? WHERE id=?`,
+        ...[status, output, report, error, tokensIn, tokensOut],
+        ...[check.status, check.output, JSON.stringify(guardians), now, turn.id],
       );
       this.#db.run(
         "UPDATE tasks SET status=?, changed=?, verdict=?, updated_at=? WHERE id=?",

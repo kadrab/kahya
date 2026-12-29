@@ -236,4 +236,44 @@ export const migrations = [
     WHERE NOT EXISTS (SELECT 1 FROM projects WHERE id = NEW.project_id AND workspace_id = NEW.workspace_id);
   END;
   `,
+  // What the guardians of a workspace found in the changes of a turn.
+  "ALTER TABLE turns ADD COLUMN guardians TEXT NOT NULL DEFAULT '[]';",
+  // The message in a chat that led to a card. Cards from before take it from their first task.
+  `
+  ALTER TABLE board_cards ADD COLUMN request_id INTEGER REFERENCES chat(id);
+  UPDATE board_cards SET request_id = (
+    SELECT n.request_id FROM board_card_tasks l JOIN turns n ON n.task_id = l.task_id
+    WHERE l.card_id = board_cards.id AND n.request_id IN (SELECT id FROM chat) ORDER BY n.id LIMIT 1)
+  WHERE thread_id IS NOT NULL;
+  `,
+  // Work from a followed chat or the board gets a chat of its own with the coordinator, under the chat
+  // it came from. What the coordinator started before moves there, with what was noted about it.
+  `
+  ALTER TABLE threads ADD COLUMN card_id INTEGER REFERENCES board_cards(id);
+  ALTER TABLE threads ADD COLUMN parent_id INTEGER REFERENCES threads(id);
+  CREATE UNIQUE INDEX one_chat_per_card ON threads(card_id) WHERE card_id IS NOT NULL;
+  CREATE TEMP TABLE moving AS
+    SELECT min(l.card_id) card_id, t.id task_id, t.title, t.updated_at
+    FROM board_card_tasks l JOIN tasks t ON t.id = l.task_id JOIN threads th ON th.id = t.thread_id
+    WHERE t.source = 'coordinator' AND th.kind IN ('telegram','direct') GROUP BY t.id;
+  INSERT INTO threads(kind,title,workspace_id,project_id,card_id,parent_id,created_at,updated_at)
+    SELECT 'coordinator', (SELECT title FROM moving WHERE card_id = c.id ORDER BY task_id LIMIT 1),
+      c.workspace_id, c.project_id, c.id,
+      (SELECT id FROM threads WHERE id = c.thread_id AND kind = 'telegram'),
+      c.created_at, (SELECT max(updated_at) FROM moving WHERE card_id = c.id)
+    FROM board_cards c WHERE c.id IN (SELECT card_id FROM moving);
+  UPDATE tasks SET thread_id = (
+      SELECT th.id FROM moving m JOIN threads th ON th.card_id = m.card_id WHERE m.task_id = tasks.id)
+    WHERE id IN (SELECT task_id FROM moving);
+  UPDATE tasks SET thread_id = (SELECT r.thread_id FROM tasks r WHERE r.id = tasks.reviews_task_id)
+    WHERE reviews_task_id IN (SELECT task_id FROM moving);
+  UPDATE chat SET conversation = (SELECT 'card:' || card_id FROM moving WHERE task_id = chat.task_id)
+    WHERE role IN ('coordinator','error') AND conversation LIKE 'telegram:%'
+      AND task_id IN (SELECT task_id FROM moving);
+  DELETE FROM threads WHERE kind = 'direct' AND origin_task_id IN (SELECT task_id FROM moving)
+    AND id NOT IN (SELECT thread_id FROM tasks WHERE thread_id IS NOT NULL)
+    AND id NOT IN (SELECT thread_id FROM board_cards WHERE thread_id IS NOT NULL)
+    AND id NOT IN (SELECT thread_id FROM owner_jobs WHERE thread_id IS NOT NULL);
+  DROP TABLE moving;
+  `,
 ];

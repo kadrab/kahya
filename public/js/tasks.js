@@ -1,7 +1,18 @@
-import { h, api, app, act, go, toast, time, select, draftArea, workspaces, wsOf, accOf, threadOf } from "./lib.js";
+import { h, api, app, act, badge, go, toast, time, select, draftArea, markdown } from "./lib.js";
+import { workspaces, wsOf, accOf, threadOf } from "./lib.js";
+import { summaryOf } from "./run.js";
+import { openTask } from "./task-dialog.js";
 
-let tab = "waiting";
+const KINDS = [
+  ["decisions", "Decisions"],
+  ["approvals", "Changes"],
+  ["jobs", "By hand"],
+  ["requests", "Access"],
+];
+const GIVEN = "given";
+let shown = ""; // one of KINDS, what was settled, or everything that waits
 let only = ""; // a workspace id, or all of them
+let opened = ""; // the task the address named, so it opens once and not on every redraw
 const ASKED_BY = {
   coordinator: "Coordinator",
   client: "A connected CLI",
@@ -11,37 +22,44 @@ const ASKED_BY = {
 };
 
 /**
- * What waits for the user, in one place: decisions, jobs to do by hand, changes to approve and
- * agents that ask for a board. With a task id it leads on to that task, next to its chat.
+ * What waits for the user, in one list: decisions, changes to approve, jobs to do by hand and agents
+ * that ask for a board. Everything is settled from here. A task named in the address opens over it.
  */
 export async function tasksPage(id) {
-  if (id) return leadTo(id);
+  openNamed(id);
   const inbox = await api("/inbox");
   const mine = (item) => !only || item.workspace_id === only;
   const lists = {
     decisions: inbox.decisions.filter(mine),
-    jobs: inbox.jobs.filter(mine),
     approvals: inbox.approvals.filter(mine),
+    jobs: inbox.jobs.filter(mine),
     requests: only ? [] : inbox.requests,
   };
   const waiting = Object.values(lists).flat().length;
   const given = inbox.given.decisions.filter(mine).length + inbox.given.jobs.filter(mine).length;
   const pick = (name) => () => {
-    tab = name;
+    shown = name;
     app.render();
   };
-  const tabButton = (name, label) =>
-    h("button.tab-pick", { "aria-pressed": String(tab === name), onclick: pick(name) }, label);
+  const chip = (name, label, count) =>
+    h(
+      "button.chip",
+      { "aria-pressed": String(shown === name), onclick: pick(name) },
+      label,
+      h("span.mute", {}, String(count)),
+    );
   return h(
     ".page.inbox",
     { "data-scroll": "inbox" },
     h("header.page-head", {}, h("h1", {}, "Tasks")),
-    h("p.lead", {}, "What waits for you. Each item also shows in the chat it came from."),
     h(
       ".toolbar",
       {},
-      tabButton("waiting", `Waiting (${waiting})`),
-      tabButton("given", `Given (${given})`),
+      chip("", "Waiting for you", waiting),
+      KINDS.filter(([name]) => lists[name].length || shown === name).map(([name, label]) =>
+        chip(name, label, lists[name].length),
+      ),
+      chip(GIVEN, "Settled", given),
       h("span.grow"),
       h(
         "label.pick",
@@ -53,15 +71,42 @@ export async function tasksPage(id) {
         }),
       ),
     ),
-    tab === "waiting" ? waitingLists(lists) : givenLists(inbox.given, mine),
+    shown === GIVEN ? givenLists(inbox.given, mine) : waitingList(lists),
   );
 }
 
-/** Old links name a task; it is shown next to its chat now. */
-async function leadTo(id) {
-  const task = await api("/tasks/" + id).catch(() => null);
-  if (task?.thread_id) go(`#/chat/${task.thread_id}/${task.id}`);
-  return h(".page", {}, h("p.mute", {}, task ? "Opening the task…" : "Task not found."));
+/** Links to a task lead here. Closing it leaves the list, unless the user went on to another page. */
+function openNamed(id = "") {
+  if (id === opened) return;
+  opened = id;
+  if (!id) return;
+  const back = () => {
+    if (location.hash === `#/tasks/${id}`) go("#/tasks");
+  };
+  openTask(id, back).catch((error) => {
+    toast(error.message);
+    back();
+  });
+}
+
+const CARDS = {
+  decisions: (card) => decisionCard(card),
+  approvals: (task) => approvalCard(task),
+  jobs: (job) => jobCard(job),
+  requests: (request) => requestCard(request),
+};
+const PRESSING = ["urgent", "high"];
+
+/** One list of what is left to do; a decision that holds up other work comes first. */
+function waitingList(lists) {
+  const cards = KINDS.filter(([name]) => !shown || shown === name).flatMap(([name]) => lists[name].map(CARDS[name]));
+  if (cards.length) return h(".inbox-cards", {}, cards);
+  return h(
+    ".inbox-empty",
+    {},
+    h("h2", {}, "Nothing waits for you"),
+    h("p.mute", {}, "Questions, changes to approve and jobs for your hands show up here."),
+  );
 }
 
 const section = (title, items, render, empty) =>
@@ -69,36 +114,8 @@ const section = (title, items, render, empty) =>
     "section.block",
     {},
     h(".block-head", {}, h("h2", {}, title, " ", h("span.mute", {}, String(items.length)))),
-    items.length ? items.map(render) : h("p.mute", {}, empty),
+    items.length ? h(".inbox-cards", {}, items.map(render)) : h("p.mute", {}, empty),
   );
-
-function waitingLists({ decisions, jobs, approvals, requests }) {
-  const pressing = decisions.filter((card) => ["urgent", "high"].includes(card.priority));
-  const rest = decisions.filter((card) => !pressing.includes(card));
-  return h(
-    ".inbox-columns",
-    {},
-    h(
-      ".inbox-main",
-      {},
-      h(
-        "section.block",
-        {},
-        h(".block-head", {}, h("h2", {}, "Decisions ", h("span.mute", {}, String(decisions.length)))),
-        pressing.length > 0 && [h("h3.group", {}, "Blocks other work"), pressing.map(decisionCard)],
-        rest.length > 0 && [pressing.length > 0 && h("h3.group", {}, "Can wait"), rest.map(decisionCard)],
-        !decisions.length && h("p.mute", {}, "Nothing waits for a decision."),
-      ),
-    ),
-    h(
-      ".inbox-side",
-      {},
-      section("To do by hand", jobs, jobCard, "No job waits for your hands."),
-      section("Changes to approve", approvals, approvalCard, "No changes wait for approval."),
-      section("Access requests", requests, requestCard, "No agent asks for a board."),
-    ),
-  );
-}
 
 const place = (item) => {
   const thread = item.thread_id && threadOf(item.thread_id);
@@ -125,7 +142,13 @@ export function decisionCard(card) {
   return h(
     "article.card.item",
     { color: wsOf(card.workspace_id).color },
-    h("p.item-meta", {}, h("strong", {}, `D${card.id}`), h("span", {}, place(card))),
+    h(
+      "p.item-meta",
+      {},
+      h("strong", {}, "Decision"),
+      PRESSING.includes(card.priority) && h("span.tag.strong", {}, "Blocks other work"),
+      h("span", {}, place(card)),
+    ),
     h("h3", {}, card.question || card.title),
     card.question && h("p.mute", {}, card.title),
     card.suggestion && h("p", {}, `Suggested: ${card.suggestion}`),
@@ -159,7 +182,7 @@ export function jobCard(job) {
     h(
       "p.item-meta",
       {},
-      h("strong", {}, `H${job.id}`),
+      h("strong", {}, "To do by hand"),
       h("span", {}, [ASKED_BY[job.source], place(job)].filter(Boolean).join(", ")),
     ),
     h("h3", {}, job.title),
@@ -182,18 +205,30 @@ export function jobCard(job) {
   );
 }
 
-const approvalCard = (task) =>
-  h(
+/** Changes that are not in the project yet, with what the agent says about them. */
+export function approvalCard(task) {
+  const summary = task.report && summaryOf(task.report);
+  const files = `${task.changed} ${task.changed === 1 ? "file" : "files"}`;
+  return h(
     "article.card.item",
     { color: wsOf(task.workspace_id).color },
-    h("h3", {}, task.title),
     h(
-      "p.mute",
+      "p.item-meta",
       {},
-      `${accOf(task.account_id).name} changed ${task.changed} ${task.changed === 1 ? "file" : "files"}. Nothing is in your project yet.`,
+      h("strong", {}, "Changes to approve"),
+      h("span", {}, [place(task), accOf(task.account_id).name, time(task.updated_at)].filter(Boolean).join(", ")),
     ),
-    h(".actions", {}, h("button.main", { onclick: () => go(`#/tasks/${task.id}`) }, "Look at the changes")),
+    h("h3", {}, task.title),
+    summary && h(".item-summary", {}, markdown(summary)),
+    h(
+      ".actions",
+      {},
+      h("button.main", { onclick: act(() => openTask(task.id)) }, `Review ${files}`),
+      h("span.grow"),
+      badge(task),
+    ),
   );
+}
 
 /** An agent of someone else asks for a board. The user says which one, and how far. */
 function requestCard(request) {
@@ -214,6 +249,7 @@ function requestCard(request) {
   return h(
     "article.card.item",
     {},
+    h("p.item-meta", {}, h("strong", {}, "Access request")),
     h("h3", {}, `"${request.name}" asks for a board`),
     h(
       "p.mute",

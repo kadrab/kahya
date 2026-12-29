@@ -100,10 +100,10 @@ async function removeFolder(folder) {
 }
 
 /** In a word, what a chat needs or does: something to approve comes before something that runs. */
-function stateOf(thread) {
-  const waiting = thread.runs.filter(pending).length;
+function stateOf(runs) {
+  const waiting = runs.filter(pending).length;
   if (waiting) return h("span.nav-state.need", {}, `${waiting} to approve`);
-  if (thread.runs.some(isLive)) return h("span.nav-state.run", {}, "running");
+  if (runs.some(isLive)) return h("span.nav-state.run", {}, "running");
   return null;
 }
 
@@ -119,22 +119,46 @@ const runRow = (thread, run, route) => {
   );
 };
 
-/** Whether the tasks of a chat are listed: as the user left it, else while the chat is open or something runs. */
-const runsShown = (thread, current) => app.opened["chat-runs-" + thread.id] ?? (current || thread.runs.some(isLive));
+/** The chats about work that was asked for in this one. */
+const chatsUnder = (thread) => app.state.threads.filter((item) => item.parent_id === thread.id).sort(byUse);
+/** A chat stands under the one it came from as long as that is in the menu. */
+const isNested = (thread) => app.state.threads.some((item) => item.id === thread.parent_id);
 
-/** A chat in the menu, with the tasks it led to under it. */
-function chatRow(thread, route) {
-  const current = route.page === "chat" && route.id === String(thread.id);
-  const many = thread.runs.length > 0 && thread.kind !== "direct";
-  const shown = many && runsShown(thread, current);
+/** Whether what a chat led to is listed: as the user left it; else its chats always, its tasks while it is open or one runs. */
+const runsShown = (thread, current, chats) =>
+  app.opened["chat-runs-" + thread.id] ?? (chats.length > 0 || current || thread.runs.some(isLive));
+
+/** A chat that stands for one task: its row leads there, so the task gets none of its own. */
+const isSingle = (thread) => thread.kind === "direct" || (!!thread.card_id && thread.runs.length === 1);
+
+/** What a chat led to: the chats about work that was asked for in it, and its own tasks. */
+const underChat = (thread, chats, route) => [
+  chats.length > 0 &&
+    h(
+      ".nav-under",
+      {},
+      chats.map((item) => chatRow(item, route)),
+    ),
+  !isSingle(thread) && thread.runs.map((run) => runRow(thread, run, route)),
+];
+
+function leadOf(thread, many, shown) {
+  if (!many) return h("span.nav-gap", {}, icon(KIND_ICON[thread.kind]));
   const toggle = () => {
     app.opened["chat-runs-" + thread.id] = !shown;
     app.render();
   };
-  const lead = many
-    ? tool(shown ? "Hide its tasks" : "Show its tasks", shown ? "open" : "closed", toggle)
-    : h("span.nav-gap", {}, icon(KIND_ICON[thread.kind]));
-  const link = [thread.pinned_at && icon("pin"), h("span.grow", {}, thread.title)];
+  return tool(shown ? "Hide its work" : "Show its work", shown ? "open" : "closed", toggle);
+}
+
+/** A chat in the menu, with what it led to under it. */
+function chatRow(thread, route) {
+  const current = route.page === "chat" && route.id === String(thread.id);
+  const chats = chatsUnder(thread);
+  const many = chats.length > 0 || (thread.runs.length > 0 && !isSingle(thread));
+  const shown = many && runsShown(thread, current, chats);
+  const here = current && (isSingle(thread) || !route.part);
+  const counted = shown ? thread.runs : [thread, ...chats].flatMap((item) => item.runs);
   return h(
     ".nav-thread",
     {},
@@ -142,15 +166,20 @@ function chatRow(thread, route) {
       ".nav-row",
       {
         ...draggable("chats", thread),
-        "aria-current": current && !route.part && "page",
+        "aria-current": here && "page",
         oncontextmenu: (event) => openContextMenu(event, chatActions(thread)),
       },
-      lead,
-      h("a.grow", { href: hrefOf(thread), title: thread.title }, link),
-      stateOf(thread),
+      leadOf(thread, many, shown),
+      h(
+        "a.grow",
+        { href: hrefOf(thread), title: thread.title },
+        thread.pinned_at && icon("pin"),
+        h("span.grow", {}, thread.title),
+      ),
+      stateOf(counted),
       tool(`More for ${thread.title}`, "more", (event) => openContextMenu(event, chatActions(thread))),
     ),
-    shown && thread.runs.map((run) => runRow(thread, run, route)),
+    shown && underChat(thread, chats, route),
   );
 }
 
@@ -207,7 +236,7 @@ export function workspaceTree(area, route) {
     setLayoutOption("closedAreas", isClosed ? closed.filter((id) => id !== area.id) : [...closed, area.id]);
     app.render();
   };
-  const chats = app.state.threads.filter((thread) => thread.workspace_id === area.id).sort(byUse);
+  const chats = app.state.threads.filter((thread) => thread.workspace_id === area.id && !isNested(thread)).sort(byUse);
   const folders = app.state.pins.folders.filter((folder) => folder.workspace_id === area.id);
   const pins = app.state.pins.pins.filter((pin) => pin.workspace_id === area.id);
   /** A chat is in the folder the user put it in, or else in the one that collects its project. */

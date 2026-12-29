@@ -2,6 +2,7 @@ import dns from "node:dns/promises";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
+import { setTimeout as sleep } from "node:timers/promises";
 import { decide, isPrivateAddress, normalizeHost, routeAllowed } from "./policy.mjs";
 
 /**
@@ -15,12 +16,30 @@ const HOST_ROUTE = /^\/host\/(\d{1,5})(\/.*)?$/;
 const HOP_HEADERS = ["proxy-connection", "proxy-authorization", "connection", "keep-alive", "te", "upgrade"];
 const LOG_INTERVAL_MS = 10_000;
 const CONNECT_TIMEOUT_MS = 15_000;
+const POLICY_ATTEMPTS = 40;
+const POLICY_RETRY_MS = 50;
 
 class Refused extends Error {}
 
 /** @param {{ policyFile: string, log?: (line: string) => void, host?: string }} options */
 export function createProxy({ policyFile, log = console.log, host = HOST }) {
-  const readPolicy = () => JSON.parse(fs.readFileSync(policyFile, "utf8"));
+  /**
+   * With Docker Desktop the file is missing for a moment while Kahya replaces it, so this waits for
+   * it. Without rules nothing is let through; older ones are not used, because a host may just have
+   * been taken off the list.
+   */
+  const readPolicy = async (attempt = 1) => {
+    try {
+      return JSON.parse(fs.readFileSync(policyFile, "utf8"));
+    } catch (error) {
+      if (attempt === POLICY_ATTEMPTS) {
+        log(`The network rules could not be read: ${error.message}`);
+        throw error;
+      }
+      await sleep(POLICY_RETRY_MS);
+      return readPolicy(attempt + 1);
+    }
+  };
   const lastLogged = new Map();
 
   const refuse = (hostname, port, isPrivate = false) => {
@@ -36,7 +55,7 @@ export function createProxy({ policyFile, log = console.log, host = HOST }) {
 
   /** Resolves the name here and connects to that address, so the check and the connection cannot differ. */
   const resolveTarget = async (hostname, port) => {
-    const { allowed, privateAllowed } = decide(readPolicy(), hostname, port);
+    const { allowed, privateAllowed } = decide(await readPolicy(), hostname, port);
     if (!allowed) throw refuse(hostname, port, isPrivateLiteral(hostname));
     const addresses = await dns.lookup(normalizeHost(hostname), { all: true, order: "ipv4first" });
     const usable = addresses.find(({ address }) => privateAllowed || !isPrivateAddress(address));
@@ -62,7 +81,7 @@ export function createProxy({ policyFile, log = console.log, host = HOST }) {
       const route = HOST_ROUTE.exec(request.url);
       if (route) {
         const [, port, path = "/"] = route;
-        if (!routeAllowed(readPolicy(), Number(port), path)) throw refuse(HOST, Number(port), true);
+        if (!routeAllowed(await readPolicy(), Number(port), path)) throw refuse(HOST, Number(port), true);
         return forward(request, response, { host, port, path, headerHost: `${HOST}:${port}` });
       }
       const url = URL.canParse(request.url) ? new URL(request.url) : null;

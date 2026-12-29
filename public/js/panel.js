@@ -1,8 +1,10 @@
-import { h, api, app, act, icon, face, badge, select, accOf, isLive, pending } from "./lib.js";
+import { h, api, app, icon, select, accOf, isLive } from "./lib.js";
+import { background } from "./background.js";
+import { files } from "./files.js";
 import { layoutOption, setLayoutOption } from "./panes.js";
 import { loadRun, runChanges, runChat } from "./run.js";
 import { shell } from "./shell.js";
-import { decisionCard, jobCard } from "./tasks.js";
+import { approvalCard, decisionCard, jobCard } from "./tasks.js";
 import { messagingPanel } from "./telegram.js";
 
 const KEY = "kahya-panels";
@@ -21,7 +23,6 @@ const KINDS = {
 const saved = read();
 const shownPart = {}; // the task the address last asked for, so it opens once and not on every redraw
 const chosenRun = {}; // per chat: the task whose container the next tab opens in
-const trees = {}; // per task: which folders are open and which file is shown
 
 function read() {
   try {
@@ -44,15 +45,28 @@ const parse = (tab) => {
 
 /** The tabs of a chat, without those of tasks that are gone. A task named in the address opens once. */
 function tabsOf(view, part) {
-  const first = view.runs.length ? ["background"] : [];
+  const newest = view.card_id && view.runs.at(-1)?.id;
+  const first = [newest && `run:${newest}`, view.runs.length && "background"].filter(Boolean);
   const state = (saved[view.id] ||= { open: first, active: first[0] || null });
   const known = (tab) => !KINDS[parse(tab).kind].ofRun || view.runs.some((run) => run.id === parse(tab).id);
   state.open = state.open.filter(known);
   if (part && shownPart[view.id] !== part && view.runs.some((run) => String(run.id) === part))
     show(state, `run:${part}`);
   shownPart[view.id] = part;
+  if (newest) followWork(state, newest);
   if (!state.open.includes(state.active)) state.active = null;
   return state;
+}
+
+/** In a chat about one piece of work, what the coordinator and an agent say to each other opens when it begins. */
+function followWork(state, run) {
+  if (state.newest === run) return;
+  const reading = state.active && !["run", "background"].includes(parse(state.active).kind);
+  const tab = `run:${run}`;
+  if (!reading) return void show(Object.assign(state, { newest: run }), tab);
+  state.newest = run;
+  if (!state.open.includes(tab)) state.open.push(tab);
+  keep();
 }
 
 function show(state, tab) {
@@ -152,7 +166,7 @@ async function body(view, state) {
     app.render();
   };
   if (kind === "background") return background(view, open);
-  if (kind === "foryou") return forYou(view, open);
+  if (kind === "foryou") return forYou(view);
   if (kind === "messaging") return messagingPanel(view);
   if (kind === "terminal") return terminal(view, id);
   if (kind === "files") return files(id);
@@ -213,76 +227,13 @@ function launcher(view, state) {
   );
 }
 
-/** What a chat has running, what waits behind it, what agents left running in their containers, and what ended. */
-async function background(view, open) {
-  const row = (run) =>
-    h(
-      "button.run-row",
-      { onclick: open(`run:${run.id}`) },
-      face("account", accOf(run.account_id)),
-      h("span.grow", {}, run.title),
-      badge(run),
-      icon("closed"),
-    );
-  const group = (title, runs) =>
-    runs.length > 0 && [h("h2.group", {}, `${title} ${runs.length}`), h(".card", {}, runs.map(row))];
-  const accounts = [...new Set(view.runs.map((run) => run.account_id))].filter(
-    (id) => app.state.accounts.find((account) => account.id === id)?.container === "running",
-  );
-  const left = (await Promise.all(accounts.map((id) => api(`/accounts/${id}/processes`).catch(() => [])))).flat();
-  const stop = (process) =>
-    act(async () => {
-      await api(`/accounts/${process.account_id}/processes/${process.pid}/stop`, {});
-      await app.render();
-    });
-  const minutes = (seconds) => (seconds < 90 ? `${seconds} s` : `${Math.round(seconds / 60)} min`);
-  return [
-    group("Running", view.runs.filter(isLive)),
-    left.length > 0 && [
-      h("h2.group", {}, `Running in a container ${left.length}`),
-      left.map((process) =>
-        h(
-          ".card.process",
-          {},
-          h(
-            ".grow",
-            {},
-            h("code", {}, process.command),
-            h("span.mute", {}, `${accOf(process.account_id).name}, for ${minutes(process.seconds)}`),
-          ),
-          h("button", { onclick: stop(process) }, "Stop"),
-        ),
-      ),
-    ],
-    group("Needs approval", view.runs.filter(pending)),
-    group(
-      "Finished",
-      view.runs.filter((run) => !isLive(run) && !pending(run)),
-    ),
-    !view.runs.length && h("p.mute", {}, "This chat has not started a task yet."),
-  ];
-}
-
-async function forYou(view, open) {
+async function forYou(view) {
   const inbox = await api("/inbox");
   const mine = (item) => item.thread_id === view.id;
-  const approvals = view.runs.filter(pending);
   const items = [
     inbox.decisions.filter(mine).map(decisionCard),
     inbox.jobs.filter(mine).map(jobCard),
-    approvals.map((run) =>
-      h(
-        "article.card.item",
-        {},
-        h("h3", {}, run.title),
-        h(
-          "p.mute",
-          {},
-          `${accOf(run.account_id).name} changed ${run.changed} ${run.changed === 1 ? "file" : "files"}.`,
-        ),
-        h(".actions", {}, h("button.main", { onclick: open(`changes:${run.id}`) }, "Look at the changes")),
-      ),
-    ),
+    inbox.approvals.filter(mine).map(approvalCard),
   ].flat();
   return items.length ? items : h("p.mute", {}, "Nothing in this chat waits for you.");
 }
@@ -304,79 +255,4 @@ function terminal(view, id) {
       h("span.mute", {}, "What you change here shows up under Changes, like the agent's own edits."),
     ),
   ];
-}
-
-/** The copy a task works in, as a tree. Folders load when they are opened; a file opens below the tree. */
-async function files(id) {
-  const tree = (trees[id] ||= { open: [], file: null, filter: "" });
-  const load = (path) => api(`/tasks/${id}/files?path=${encodeURIComponent(path)}`).catch(() => []);
-  const [root, changed, shown, ...folders] = await Promise.all([
-    load(""),
-    api(`/tasks/${id}/diff`).then(
-      (diff) => diff.files.map((file) => file.file),
-      () => [],
-    ),
-    tree.file
-      ? api(`/tasks/${id}/file?path=${encodeURIComponent(tree.file)}`).catch((error) => ({ error: error.message }))
-      : null,
-    ...tree.open.map(load),
-  ]);
-  const inside = Object.fromEntries(tree.open.map((path, i) => [path, folders[i]]));
-  const toggle = (entry) => () => {
-    if (entry.kind === "folder")
-      tree.open = tree.open.includes(entry.path)
-        ? tree.open.filter((path) => path !== entry.path)
-        : [...tree.open, entry.path];
-    else if (entry.kind === "file") tree.file = entry.path;
-    app.render();
-  };
-  const word = tree.filter.toLowerCase();
-  const rows = (entries, level) =>
-    entries
-      .filter((entry) => entry.kind === "folder" || !word || entry.name.toLowerCase().includes(word))
-      .flatMap((entry) => {
-        const isOpen = tree.open.includes(entry.path);
-        const touched = changed.some((file) => file === entry.path || file.startsWith(entry.path + "/"));
-        const row = h(
-          `button.file-row${tree.file === entry.path ? ".on" : ""}${touched ? ".changed" : ""}`,
-          { style: `padding-left:${8 + level * 16}px`, onclick: toggle(entry), disabled: entry.kind === "link" },
-          icon(entry.kind === "folder" ? (isOpen ? "open" : "closed") : "file"),
-          h("span.grow", {}, entry.name),
-          touched && h("span.mark", {}, entry.kind === "folder" ? "•" : "M"),
-          entry.kind === "link" && h("span.mute", {}, "link"),
-        );
-        return [row, ...(isOpen ? rows(inside[entry.path] || [], level + 1) : [])];
-      });
-  const filter = h("input", {
-    type: "search",
-    "data-key": "files-" + id,
-    "aria-label": "Filter the files",
-    placeholder: "Filter the files",
-    value: tree.filter,
-    oninput: (event) => {
-      tree.filter = event.target.value;
-      app.render();
-    },
-  });
-  return [
-    h("p.mute", {}, "The copy this task works in. Read only: changes reach your project through Apply."),
-    filter,
-    h(".file-tree", {}, root.length ? rows(root, 0) : h("p.mute", {}, "This task has no files.")),
-    shown ? openFile(shown) : h("p.hint", {}, "Pick a file in the tree and it opens here."),
-  ];
-}
-
-function openFile(file) {
-  if (file.error) return h("p.bad", {}, file.error);
-  const close = () => {
-    for (const tree of Object.values(trees)) if (tree.file === file.path) tree.file = null;
-    app.render();
-  };
-  return h(
-    "section.file-view",
-    {},
-    h(".actions", {}, h("strong.grow", {}, file.path), h("button.quiet", { onclick: close }, "Close")),
-    file.binary ? h("p.mute", {}, "This is not a text file, so it is not shown.") : h("pre", {}, file.text),
-    file.truncated && h("p.mute", {}, "Only the beginning is shown; the file is too long."),
-  );
 }

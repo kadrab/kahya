@@ -14,11 +14,16 @@ export class ChatStore {
     return Number(lastInsertRowid);
   }
 
-  recent(limit = 200, conversation = "") {
+  find(id) {
+    return this.#db.get("SELECT * FROM chat WHERE id=?", id);
+  }
+
+  /** The latest messages, oldest first; with `role` only those of one side. */
+  recent(limit = 200, conversation = "", role = null) {
     return this.#db.all(
-      "SELECT * FROM (SELECT * FROM chat WHERE conversation=? ORDER BY id DESC LIMIT ?) ORDER BY id",
-      conversation,
-      limit,
+      `SELECT * FROM (SELECT * FROM chat WHERE conversation=?1 AND (?2 IS NULL OR role=?2) ORDER BY id DESC LIMIT ?3)
+       ORDER BY id`,
+      { 1: conversation, 2: role, 3: limit },
     );
   }
 

@@ -5,6 +5,7 @@ import {
   REPORT_SCHEMA,
   asArgument,
   withEarlierRequests,
+  withGuardians,
   withProfile,
   withReportRequest,
   withSkills,
@@ -14,7 +15,7 @@ const MAX_MINUTES = 60;
 const STOPPED = { status: "cancelled", output: "", error: "" };
 const pidKey = (turn) => `t${turn.id}`;
 
-/** Runs one turn of a task: prepares the copy, runs the CLI and then the project's check command. */
+/** Runs one turn of a task: prepares the copy, runs the CLI, then the guardians and the project's check command. */
 export class TurnExecutor {
   #tasks;
   #taskService;
@@ -23,10 +24,22 @@ export class TurnExecutor {
   #accounts;
   #skillInstaller;
   #projectCommands;
+  #guardians;
   #cli;
   #bus;
 
-  constructor({ tasks, taskService, registry, engines, accounts, skillInstaller, projectCommands, cli, bus }) {
+  constructor({
+    tasks,
+    taskService,
+    registry,
+    engines,
+    accounts,
+    skillInstaller,
+    projectCommands,
+    guardians,
+    cli,
+    bus,
+  }) {
     this.#tasks = tasks;
     this.#taskService = taskService;
     this.#registry = registry;
@@ -34,6 +47,7 @@ export class TurnExecutor {
     this.#accounts = accounts;
     this.#skillInstaller = skillInstaller;
     this.#projectCommands = projectCommands;
+    this.#guardians = guardians;
     this.#cli = cli;
     this.#bus = bus;
   }
@@ -63,8 +77,15 @@ export class TurnExecutor {
       onSession: (session) => this.#tasks.setSession(task.id, session),
     });
     if (outcome.status !== "done" || task.reviews_task_id || isStopped()) return outcome;
+    // Before the check command, which has to judge what the guardians changed as well.
+    const guarded = await this.#guard(turn, { copy, engine, place, onEvent, isStopped });
+    const result = {
+      ...{ ...outcome, guardians: guarded.guardians },
+      ...{ tokensIn: outcome.tokensIn + guarded.tokensIn, tokensOut: outcome.tokensOut + guarded.tokensOut },
+    };
+    if (isStopped()) return result;
     const check = await this.#checkChanges(copy, project, place);
-    return isStopped() ? outcome : { ...outcome, check };
+    return isStopped() ? result : { ...result, check };
   }
 
   stop(account, turn) {
@@ -80,6 +101,16 @@ export class TurnExecutor {
     return copy;
   }
 
+  /** The work itself is done, so a guardian that cannot run is shown with it and does not undo it. */
+  async #guard(turn, context) {
+    try {
+      return await this.#guardians.run({ ...context, model: turn.model, request: turn.prompt });
+    } catch (error) {
+      const failed = { name: "guardians", status: "failed", report: error.message };
+      return { guardians: [failed], tokensIn: 0, tokensOut: 0 };
+    }
+  }
+
   /** Without changes there is nothing to check. */
   async #checkChanges(copy, project, place) {
     if (!project?.check_command || !(await copy.diff()).files.length) return undefined;
@@ -89,7 +120,10 @@ export class TurnExecutor {
   #promptFor(turn, task) {
     const earlier = task.session ? [] : this.#tasks.turns(task.id).filter((other) => other.id < turn.id);
     const request = withProfile(withEarlierRequests(turn.prompt, earlier), findProfile(task.profile));
-    return asArgument(withReportRequest(withSkills(request, task.skills), { inCopy: !!task.project_id }));
+    // A review changes nothing, and without a project there are no changes to look at.
+    const guardians = task.project_id && !task.reviews_task_id ? this.#guardians.of(task.workspace_id) : [];
+    const prepared = withGuardians(withSkills(request, task.skills), guardians);
+    return asArgument(withReportRequest(prepared, { inCopy: !!task.project_id }));
   }
 
   #record(turn, event) {

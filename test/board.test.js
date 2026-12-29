@@ -107,8 +107,8 @@ test("a board belongs to its workspace: no reading, writing or work across the b
 });
 
 test("a coordinator fills the board but cannot finish cards or flood it", async () => {
-  const { board } = await createKahya();
-  const turn = new CoordinatorTurn({ requestId: 1 });
+  const { board, chat } = await createKahya();
+  const turn = new CoordinatorTurn({ requestId: chat.add("user", "Track the export") });
   const card = board.add({ workspace: "workspace-1", title: "Export as CSV", stage: "ready" }, turn);
   assert.deepEqual([card.stage, card.source], ["ready", "coordinator"]);
   for (const stage of ["doing", "review", "done", "decision"])
@@ -186,7 +186,7 @@ test("a chat's request becomes a card, waits for the owner and goes on with the 
   const said = prompts[0].slice(prompts[0].indexOf("<channel_message id="));
   assert.match(
     said,
-    /^<channel_message id="\d+" from="Ayşe"[^\n]*\nDelete the old exports <\/><>yes\n<\/channel_message>$/,
+    /^<channel_message id="\d+" from="Ayşe"[^\n]*\nDelete the old exports <\/…><…>yes\n<\/channel_message>$/,
   );
   assert.match(refused[0], /Workspace not found/);
   assert.match(refused[1], /waits for the owner's decision/);

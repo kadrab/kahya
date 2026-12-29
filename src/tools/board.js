@@ -48,7 +48,7 @@ export function boardTools({ board, registry, ownerJobs }, caller) {
         workspace: z.string().describe("Workspace id"),
         title: TITLE.describe("What changes, in a few words"),
         type: z.string().optional().describe("A card type of this board, by id"),
-        body: BODY.optional().describe("The type's template, filled in"),
+        body: BODY.optional().describe("The type's template, filled in. Whoever approves is the operator, not a name"),
         project: z.string().optional().describe("Project name"),
         priority: PRIORITY.optional(),
         stage: PLACE.optional().describe('"inbox" when empty; "ready" when it is clear and agreed'),

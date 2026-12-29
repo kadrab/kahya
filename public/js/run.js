@@ -16,8 +16,13 @@ import {
   accOf,
   face,
   pausedUntil,
+  coordinator,
+  threadOf,
 } from "./lib.js";
+import { fileChanges } from "./file-changes.js";
 import { modelPicker } from "./models.js";
+import { agentConsole } from "./steps.js";
+import { discuss } from "./talk-about.js";
 
 /** One task with its diff, as the page needs it. A missing copy is not an error: the task can still be read. */
 export const loadRun = async (id) => {
@@ -44,15 +49,28 @@ export function runChat({ task, diff }, { withChanges = true } = {}) {
 }
 
 /** What the user can do with a task that ended, or why not. */
-function nextStep(task, account, live) {
+export function nextStep(task, account, live) {
   if (live)
     return h("p.mute", {}, `You can write to ${account.name} when this run has finished. Until then you can stop it.`);
   const frozen = readOnlyReason(task);
-  return frozen ? h("p.mute", {}, frozen) : followUp(task, account);
+  if (frozen) return h("p.mute", {}, frozen);
+  return hasCoordinator(task) ? askInChat(task) : followUp(task, account);
 }
 
+/** Its chat is one with the coordinator, who hands corrections to the agents; otherwise the user writes to the agent. */
+const hasCoordinator = ({ thread_id: id }) =>
+  !!coordinator() && ["coordinator", "telegram"].includes(threadOf(id)?.kind);
+
+const askInChat = (task) =>
+  h(
+    ".ask-in-chat",
+    {},
+    h("p.mute", {}, "Not what you wanted? Tell the coordinator; it has the right agent correct it."),
+    h("button", { onclick: () => discuss(task) }, "Ask for changes in the chat"),
+  );
+
 /** Applying, undoing and reviewing, without the diff itself. */
-function approvalOf({ task, diff }) {
+export function approvalOf({ task, diff }) {
   const settled = !["queued", "running"].includes(task.status) && !readOnlyReason(task);
   if (!settled || task.reviews_task_id) return null;
   if (task.applied_at) return applied(task);
@@ -213,15 +231,15 @@ function turn(r, a, task) {
       r.error && h("pre.bad", {}, r.error),
       findings(r, task),
       r.report && report(r.report),
-      r.check_status && check(r),
+      checksOf(r),
       r.events.length > 0 &&
         fold(
           "out-" + r.id,
           outputTitle(r),
-          h("pre", { "data-turn": r.id, "data-scroll": "out-" + r.id }, r.events.map(eventLine)),
+          agentConsole(r, { place: "out", running: r.status === "running" }),
           r.status === "running",
         ),
-      r.status === "running" && !r.events.length && h("pre", { "data-turn": r.id }),
+      r.status === "running" && !r.events.length && agentConsole(r, { place: "out", running: true }),
       r.status === "queued" && h("p.mute", {}, queueNote(a)),
     ),
   );
@@ -252,6 +270,33 @@ const queueNote = (account) =>
     ? `The account reached its usage limit. Starts about ${time(pausedUntil(account))}.`
     : "Starts when the account finishes its current task.";
 
+const GUARDIAN_STATES = {
+  passed: ["ok", "all rules kept"],
+  fixed: ["ok", "fixed something in the change"],
+  open: ["bad", "left something open"],
+  failed: ["bad", "could not finish"],
+};
+/** One line per guardian; what it wrote opens by itself when there is something left to do. */
+const guardians = ({ id, guardians: list }) =>
+  list.map(({ name, status: result, report: text }) => {
+    const [tone, outcome] = GUARDIAN_STATES[result];
+    return h(
+      ".check",
+      {},
+      h(`span.status.${tone}`, {}, `${name}: ${outcome}`),
+      text &&
+        fold(
+          `guardian-${id}-${name}`,
+          "What it found",
+          result === "failed" ? h("pre", {}, text) : report(text),
+          tone === "bad",
+        ),
+    );
+  });
+
+/** What others than the agent found: the guardians and the project's own check. */
+export const checksOf = (turn) => [guardians(turn), turn.check_status && check(turn)];
+
 /** Run by Kahya itself, so it does not depend on what the agent says. */
 const check = ({ id, check_status: result, check_output: output }) =>
   h(
@@ -262,55 +307,42 @@ const check = ({ id, check_status: result, check_output: output }) =>
       fold("check-" + id, "Check output", h("pre", { "data-scroll": "check-" + id }, output), result === "failed"),
   );
 
-export const eventLine = (e) =>
-  h("span." + ({ tool: "tool", error: "bad", log: "mute" }[e.kind] || "text"), {}, e.text + "\n");
-
 const NAME = "Title"; // already shown as the name of the task
 const LABELS = [NAME, "Status", "Changes", "Tests", "Open items"];
-export function report(text) {
+/** The labelled parts of a report, in their order; empty when it has another form. */
+function reportParts(text) {
   const found = [];
-  for (const l of text.split("\n")) {
-    const m = /^\s*\**([^:*]+)\**:\**\s*(.*)/.exec(l),
-      k = m && LABELS.find((x) => x === m[1].trim());
-    if (k) found.push([k, m[2]]);
-    else if (found.length) found.at(-1)[1] += "\n" + l;
+  for (const line of text.split("\n")) {
+    const [, name, rest] = /^\s*\**([^:*]+)\**:\**\s*(.*)/.exec(line) || [];
+    const label = name && LABELS.find((known) => known === name.trim());
+    if (label) found.push([label, rest]);
+    else if (found.length) found.at(-1)[1] += "\n" + line;
   }
-  if (!found.length) return markdown(text);
+  return found;
+}
+
+/** What a report says was changed, for a list; the whole text when it has another form. */
+export const summaryOf = (text) => {
+  const parts = reportParts(text);
+  return (parts.length ? (parts.find(([label]) => label === "Changes")?.[1] ?? "") : text).trim();
+};
+
+export function report(text) {
+  const parts = reportParts(text);
+  if (!parts.length) return markdown(text);
   return h(
     "dl.report",
     {},
-    found
-      .filter(([k]) => k !== NAME)
-      .map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, markdown(v.trim() || "Not stated")))),
+    parts
+      .filter(([label]) => label !== NAME)
+      .map(([label, value]) => h("div", {}, h("dt", {}, label), h("dd", {}, markdown(value.trim() || "Not stated")))),
   );
 }
 
-function changes(id, files) {
-  return h(
+const changes = (id, files) =>
+  h(
     "section.changes",
     {},
     h("h2", {}, "Changes"),
-    files.map((f) =>
-      fold(
-        `diff-${id}-${f.file}`,
-        [h("span.file", {}, f.file), h("span.add", {}, "+" + f.add), h("span.del", {}, "−" + f.del)],
-        fileDiff(f),
-        files.length <= 3,
-      ),
-    ),
+    files.map((file) => fileChanges(id, file, files.length <= 3)),
   );
-}
-
-const LINE_CLASS = { "+": ".add", "-": ".del", "@": ".mute" };
-function fileDiff({ patch, binary, truncated }) {
-  if (binary) return h("p.mute", {}, "Binary file; the content is not shown.");
-  if (!patch) return h("p.mute", {}, truncated ? "Too long to show here." : "No text changes.");
-  return [
-    h(
-      "pre.diff",
-      {},
-      patch.split("\n").map((line) => h("span" + (LINE_CLASS[line[0]] || ""), {}, line + "\n")),
-    ),
-    truncated && h("p.mute", {}, "The rest of this file is hidden because it is too long."),
-  ];
-}
